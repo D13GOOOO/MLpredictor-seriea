@@ -15,7 +15,10 @@ from seriea.ratings.elo import (
     goal_difference_multiplier,
 )
 
-NO_HOME_ADVANTAGE = EloSettings(home_advantage=0.0)
+# The hand calculations below assume K = 20 and no home advantage. Spelling
+# the settings out keeps the tests independent of the tuned defaults, which
+# may change again in the future.
+NO_HOME_ADVANTAGE = EloSettings(k_factor=20.0, home_advantage=0.0)
 
 
 def make_matches(*rows: tuple[str, str, str, str, int, int]) -> pd.DataFrame:

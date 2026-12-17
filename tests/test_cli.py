@@ -1,0 +1,42 @@
+"""Tests for the ``seriea`` command (``seriea.cli``).
+
+The commands read the saved match table with ``load_matches``; here that
+function is replaced by one returning the made-up league of
+``tests/helpers.py``, so the tests need neither downloads nor saved files.
+"""
+
+import pytest
+
+from seriea import cli
+from tests.helpers import synthetic_league
+
+
+def test_evaluate_prints_the_comparison(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea evaluate`` backtests every model and prints the three tables."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+
+    assert cli.main(["evaluate", "--from", "2011-12"]) == 0
+
+    output = capsys.readouterr().out
+    assert "2011-12 to 2012-13: 60 matches forecast by every model" in output
+    for expected in ("bookmakers (avg)", "elo", "frequencies", "uniform", "Calibration"):
+        assert expected in output
+
+
+def test_evaluate_reports_impossible_seasons_cleanly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A season with nothing to train on is a clear error message and exit code 1, not a crash."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=2))
+
+    assert cli.main(["evaluate", "--from", "2010-11"]) == 1
+    assert "No seasons before 2010-11" in caplog.text
+
+
+def test_seasons_in_the_wrong_order_are_refused() -> None:
+    """``--from`` after ``--to`` is a usage error (exit code 2), for every command that has them."""
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["tune-elo", "--from", "2014-15", "--to", "2010-11"])
+    assert stopped.value.code == 2

@@ -1,0 +1,144 @@
+"""Tests for the forecasting models (``seriea.models``).
+
+Most tests use the made-up league of ``tests/helpers.py``, where the true
+strength of every team is known, so we can check that the models learn what
+they should: strong teams win more often, and the home side has an edge.
+"""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from seriea.evaluation.backtest import walk_forward
+from seriea.evaluation.metrics import score_forecast
+from seriea.models.baselines import FrequencyModel, UniformModel
+from seriea.models.bookmakers import BookmakerModel, implied_probabilities, margin, odds_columns
+from seriea.models.elo import EloModel
+from seriea.models.ordered_logit import OrderedLogit, fit_ordered_logit
+from seriea.ratings.elo import compute_elo
+from seriea.seasons import Season
+from tests.helpers import synthetic_league
+
+# --- Bookmakers ----------------------------------------------------------------
+
+
+def test_implied_probabilities_remove_the_margin() -> None:
+    """The worked example of the module description: 2.50 / 3.40 / 3.00."""
+    odds = pd.DataFrame([[2.50, 3.40, 3.00]])
+    assert implied_probabilities(odds)[0] == pytest.approx([0.3893, 0.2863, 0.3244], abs=1e-4)
+    assert margin(odds)[0] == pytest.approx(0.0275, abs=1e-4)
+
+
+def test_unusable_odds_give_no_forecast() -> None:
+    """A missing price, or one of 1 or less, leaves the row empty rather than guessing."""
+    odds = pd.DataFrame([[2.0, np.nan, 3.0], [1.0, 5.0, 9.0]])
+    assert np.isnan(implied_probabilities(odds)).all()
+
+
+def test_bookmaker_model_and_unknown_odds() -> None:
+    """The model reads the chosen set of odds; an unknown set is refused up front."""
+    matches = synthetic_league(seasons=2)
+    forecast = walk_forward(matches, BookmakerModel("avg"), [Season(2011)])
+    assert forecast.notna().all().all()
+    assert odds_columns("pinnacle_close")[0] == "odds_pinnacle_close_home"
+    with pytest.raises(ValueError, match="Unknown odds"):
+        BookmakerModel("nonexistent")
+
+
+# --- Baselines -----------------------------------------------------------------
+
+
+def test_uniform_and_frequency_baselines() -> None:
+    """Uniform gives 1/3; frequencies reproduce the result shares of the training seasons."""
+    matches = synthetic_league(seasons=3)
+    uniform = walk_forward(matches, UniformModel(), [Season(2012)])
+    assert uniform.to_numpy() == pytest.approx(1 / 3)
+
+    model = FrequencyModel(seasons=1)
+    forecast = walk_forward(matches, model, [Season(2012)])
+    shares = matches.loc[matches["season"] == "2011-12", "result"].value_counts(normalize=True)
+    assert forecast.iloc[0].tolist() == pytest.approx([shares["H"], shares["D"], shares["A"]])
+
+
+# --- Ordered logit ---------------------------------------------------------------
+
+
+def test_ordered_logit_probabilities_follow_the_gap() -> None:
+    """Probabilities add up to 1, and a larger gap means more home wins and fewer away wins."""
+    model = OrderedLogit(slope=1.0, lower_cut=-0.5, upper_cut=0.5)
+    probabilities = model.probabilities(np.array([-2.0, 0.0, 2.0]))
+    assert probabilities.sum(axis=1) == pytest.approx(1.0)
+    assert np.all(np.diff(probabilities[:, 0]) > 0)
+    assert np.all(np.diff(probabilities[:, 2]) < 0)
+
+
+def test_ordered_logit_fit_recovers_known_parameters() -> None:
+    """Outcomes simulated from a known model are fitted back to (nearly) the same numbers."""
+    truth = OrderedLogit(slope=0.8, lower_cut=-0.6, upper_cut=0.3)
+    rng = np.random.default_rng(1)
+    gap = rng.normal(size=20_000)
+    probabilities = truth.probabilities(gap)
+    outcomes = np.array([rng.choice(3, p=row) for row in probabilities])
+
+    fitted = fit_ordered_logit(gap, outcomes)
+
+    assert fitted.slope == pytest.approx(truth.slope, abs=0.05)
+    assert fitted.lower_cut == pytest.approx(truth.lower_cut, abs=0.05)
+    assert fitted.upper_cut == pytest.approx(truth.upper_cut, abs=0.05)
+
+
+def test_ordered_logit_rejects_bad_input() -> None:
+    """No data, mismatched lengths or missing gaps cannot be fitted."""
+    with pytest.raises(ValueError, match="non-zero"):
+        fit_ordered_logit(np.array([]), np.array([]))
+    with pytest.raises(ValueError, match="finite"):
+        fit_ordered_logit(np.array([np.nan, 1.0]), np.array([0, 1]))
+
+
+# --- Elo model -------------------------------------------------------------------
+
+
+def test_elo_features_do_not_look_ahead() -> None:
+    """The Elo columns of a match must not change when later matches are removed.
+
+    This is the rule every ``add_features`` must follow. We compute the ratings
+    on the whole league, then on the league cut short at several points
+    (including just before and just after the start of a season), and check
+    that the matches still present got exactly the same values.
+
+    One piece of knowledge is legitimately used in advance: which teams take
+    part in a season, which is public before it starts (the ratings need it to
+    hand promoted teams their starting rating). The made-up league keeps the
+    same teams every season, so here every cut is fair.
+    """
+    matches = synthetic_league(seasons=3, teams=4)  # 12 matches per season
+    full = EloModel().add_features(matches)
+    for cut in (5, 12, 13, 20, 30):
+        partial = EloModel().add_features(matches.iloc[:cut])
+        pd.testing.assert_frame_equal(partial, full.iloc[:cut])
+
+
+def test_elo_model_learns_that_strength_and_home_matter() -> None:
+    """On the made-up league, Elo clearly beats the 1/3 baseline and favours strong home sides."""
+    matches = synthetic_league(seasons=6, teams=8, seed=3)
+    seasons = [Season(2014), Season(2015)]
+
+    elo = walk_forward(matches, EloModel(), seasons)
+    uniform = walk_forward(matches, UniformModel(), seasons)
+    elo_rps = score_forecast(elo, matches["result"])["rps"].mean()
+    uniform_rps = score_forecast(uniform, matches["result"])["rps"].mean()
+    assert elo_rps < uniform_rps - 0.02
+
+    # Team H is the strongest of the eight, team A the weakest.
+    test = matches.loc[elo.index]
+    strong_at_home = elo[(test["home_team"] == "Team H") & (test["away_team"] == "Team A")]
+    weak_at_home = elo[(test["home_team"] == "Team A") & (test["away_team"] == "Team H")]
+    assert (strong_at_home["p_home"] > 0.6).all()
+    assert (weak_at_home["p_home"] < strong_at_home["p_home"].min()).all()
+
+
+def test_elo_model_must_be_fitted_first() -> None:
+    """Forecasting before learning the conversion is a programming error."""
+    matches = synthetic_league(seasons=1)
+    with pytest.raises(RuntimeError, match="before fit"):
+        EloModel().predict(matches.join(compute_elo(matches)))

@@ -33,10 +33,13 @@ loses the same amount, where `S` is the actual result (1, 0.5 or 0).
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `k_factor` (K) | 20 | How much one match can move a rating |
+| `k_factor` (K) | 15 | How much one match can move a rating |
 | `home_advantage` (H) | 60 | Value of playing at home, in rating points |
 | `initial_rating` | 1500 | Rating of every team in 1993-94, the first season |
 | `carry_over` | 0.8 | Share of a team's distance from the average kept over the summer |
+
+These values were chosen by testing on past seasons: see
+[how the settings were chosen](#how-the-settings-were-chosen) below.
 
 `G` gives wider wins more weight: 1 for a draw or a one-goal win, 1.5 for two
 goals, `(11 + N) / 8` for `N` goals or more (the World Football Elo scale).
@@ -58,15 +61,47 @@ matches = matches.join(compute_elo(matches))  # home_elo, away_elo, home_elo_exp
 final_ratings(matches)  # current table, also shown by `seriea ratings`
 ```
 
-## First check, and what comes next
+## From ratings to probabilities
 
-On the full history (11,876 matches) the expected scores already track the
-real ones well. Among the matches where Elo gave the home side about 0.15, the
-home side scored 0.17 on average; at about 0.92, it scored 0.92. In the middle
-range it slightly underrates the home team (0.55 expected against 0.585
-actual).
+A rating gap is not yet a forecast. Elo's expected score counts a draw as
+half a win, so it cannot say how likely a draw is. The Elo *model*
+(`src/seriea/models/elo.py`) adds that step: an ordered logistic regression,
+fitted on the previous ten seasons, turns the pre-match gap into home, draw
+and away probabilities. How well it does against the other models and the
+bookmakers is in [evaluation.md](evaluation.md).
 
-The settings above are standard values from the literature, **not yet tuned**.
-Tuning them properly, and measuring how good the ratings really are as
-predictions, needs the evaluation framework of phase 3: predictions are tested
-only on matches the model has not seen, and compared with bookmaker odds.
+## How the settings were chosen
+
+`seriea tune-elo` backtests the Elo model with every combination of these
+values, 180 in all:
+
+| Setting | Values tried |
+|---|---|
+| `k_factor` | 10, 15, 20, 25, 30, 40 |
+| `home_advantage` | 20, 40, 60, 80, 100 |
+| `carry_over` | 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 |
+
+Each combination is scored by the average RPS of its forecasts for the
+seasons **2005-06 to 2014-15** only. The later seasons are kept for the final
+evaluation, so that the choice of settings cannot flatter the results (see
+[evaluation.md](evaluation.md#tuning-without-cheating)).
+
+What the search found:
+
+- **The landscape is flat at the top.** The best combination scored an RPS of
+  0.19834, the old defaults (K 20, H 60, carry-over 0.8) 0.19848, ranked 37th.
+  A difference of 0.00014 is tiny next to the gap between Elo and the
+  bookmakers (about 0.006). Any reasonable setting works; what matters is to avoid the extremes. A fast
+  K of 40 with a carry-over of 0.5 was the worst at 0.2007.
+- **K 15 with carry-over 0.8** (or K 10 with 0.7) form the best group. We use
+  K 15 and 0.8.
+- **The home advantage barely matters.** Values from 20 to 100 score the same
+  to the fourth decimal. Every team plays as many home matches as away ones,
+  so the effect on ratings evens out, and the model learns the home advantage
+  on its own when turning gaps into probabilities. The default stays at 60,
+  close to the real home advantage of Serie A in the tuning seasons (about
+  72 points, from the average score of home sides with a win counting 1 and
+  a draw 0.5; it has since fallen to about 35).
+
+With these settings the defaults rank 4th of 180, level with the first
+(0.19834).

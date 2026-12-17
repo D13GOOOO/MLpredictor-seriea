@@ -11,7 +11,9 @@ downloading real files, the tests use:
   addresses were requested, so tests can check what the code *would* have
   downloaded;
 * builders for Understat match records, Understat pages and Internet Archive
-  snapshot lists, in the same format as the real ones.
+  snapshot lists, in the same format as the real ones;
+* a small made-up league (:func:`synthetic_league`) for testing models, where
+  we know the true strength of every team.
 
 (Checks against the real website exist too, in ``test_network.py``.)
 """
@@ -22,6 +24,10 @@ import json
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
+
+import numpy as np
+import pandas as pd
+from scipy.stats import poisson
 
 OLD_FORMAT_CSV = (
     b"Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HTR,HS,AS,BbAvH,BbAvD,BbAvA,,\n"
@@ -163,3 +169,70 @@ def understat_page(records: list[dict[str, Any]]) -> bytes:
     raw = json.dumps(records).encode("utf-8")
     escaped = "".join(chr(b) if b < 128 and chr(b).isalnum() else f"\\x{b:02X}" for b in raw)
     return f"<html><script>var datesData = JSON.parse('{escaped}');</script></html>".encode()
+
+
+def synthetic_league(
+    first_year: int = 2010, seasons: int = 4, teams: int = 6, seed: int = 0
+) -> pd.DataFrame:
+    """Build a made-up league in the format of the match table, for testing models.
+
+    Every team has a fixed strength, evenly spread from weak to strong, and
+    each season every team plays every other twice, once at home. The goals
+    of each side are drawn at random from a Poisson distribution (the usual
+    model for football scores) whose average grows with the team's strength
+    advantage and with playing at home. Because we know the true strengths, we
+    know what a sensible model should learn: strong teams win more, and home
+    sides win more than away sides.
+
+    Bookmaker odds (``odds_avg_*``) are included too: the exact probabilities
+    implied by the same Poisson model, with a 5% margin added, so the
+    "bookmakers" in this league know the truth.
+
+    The same ``seed`` always gives the same league, so tests are repeatable.
+    """
+    rng = np.random.default_rng(seed)
+    names = [f"Team {chr(ord('A') + number)}" for number in range(teams)]
+    strengths = np.linspace(-0.5, 0.5, teams)
+    goals = np.arange(11)  # 0 to 10 goals: more than enough for the probabilities
+
+    rows = []
+    for year in range(first_year, first_year + seasons):
+        label = f"{year}-{(year + 1) % 100:02d}"
+        pairs = [(home, away) for home in range(teams) for away in range(teams) if home != away]
+        rng.shuffle(pairs)
+        for number, (home, away) in enumerate(pairs):
+            home_average = np.exp(0.3 + strengths[home] - strengths[away])
+            away_average = np.exp(strengths[away] - strengths[home])
+            home_goals, away_goals = int(rng.poisson(home_average)), int(rng.poisson(away_average))
+
+            # Exact result probabilities: the chance of every scoreline, from
+            # 0-0 to 10-10, added up by who won.
+            scorelines = np.outer(
+                poisson.pmf(goals, home_average), poisson.pmf(goals, away_average)
+            )
+            p_home, p_draw = np.tril(scorelines, -1).sum(), np.trace(scorelines)
+            p_away = np.triu(scorelines, 1).sum()
+
+            rows.append(
+                {
+                    "match_id": f"{label}-{home}-{away}",
+                    "season": label,
+                    "date": pd.Timestamp(year, 8, 20) + pd.Timedelta(days=3 * number),
+                    "home_team": names[home],
+                    "away_team": names[away],
+                    "home_goals": home_goals,
+                    "away_goals": away_goals,
+                    "result": _result(home_goals, away_goals),
+                    "odds_avg_home": 1 / (1.05 * p_home),
+                    "odds_avg_draw": 1 / (1.05 * p_draw),
+                    "odds_avg_away": 1 / (1.05 * p_away),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _result(home_goals: int, away_goals: int) -> str:
+    """The result code of a score: ``"H"``, ``"D"`` or ``"A"``."""
+    if home_goals > away_goals:
+        return "H"
+    return "A" if away_goals > home_goals else "D"

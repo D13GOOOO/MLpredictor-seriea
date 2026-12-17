@@ -13,9 +13,12 @@ Examples::
     seriea update --refresh           # ignore the download cache
     seriea info                       # what is in the table, season by season
     seriea ratings                    # current Elo ratings of the teams
+    seriea evaluate                   # backtest the models, compare with the bookmakers
+    seriea evaluate --odds avg_close  # same, against the closing odds
+    seriea tune-elo                   # search the best Elo settings (about a minute)
     seriea -v update                  # same as update, with detailed log messages
 
-Each sub-command (``update``, ``info``, ``ratings``) is handled by a ``cmd_*`` function that
+Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
 returns the program's *exit code*: 0 for success, anything else for failure,
 as is customary for command-line programs.
 """
@@ -34,13 +37,21 @@ from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
-from seriea.ratings.elo import final_ratings
+from seriea.evaluation.backtest import BacktestError, walk_forward
+from seriea.evaluation.metrics import calibration_table
+from seriea.evaluation.report import common_matches, compare_models, scores_by_season
+from seriea.evaluation.tuning import TEST_SEASONS_START, TUNING_SEASONS, tune_elo
+from seriea.models.baselines import FrequencyModel, UniformModel
+from seriea.models.bookmakers import ODDS_SOURCES, BookmakerModel
+from seriea.models.elo import EloModel
+from seriea.ratings.elo import EloSettings, final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
 
 log = logging.getLogger("seriea")
 
 _EXPECTED_ERRORS = (
+    BacktestError,
     DataFormatError,
     DataValidationError,
     DownloadError,
@@ -81,12 +92,7 @@ def cmd_info(args: argparse.Namespace) -> int:
     matches = load_matches()
     first, last = matches["date"].min(), matches["date"].max()
     print(f"{len(matches)} matches, {first:%Y-%m-%d} to {last:%Y-%m-%d}\n")
-    # By default pandas abbreviates wide or long tables with "..."; here we want
-    # to see every row and column, so we lift those limits for this print only.
-    with pd.option_context(
-        "display.max_rows", None, "display.max_columns", None, "display.width", 200
-    ):
-        print(season_overview(matches))
+    _print_table(season_overview(matches), 2)
     return 0
 
 
@@ -97,6 +103,76 @@ def cmd_ratings(args: argparse.Namespace) -> int:
     latest = matches.iloc[-1]
     print(f"Elo ratings after {latest['date']:%Y-%m-%d} ({latest['season']}):\n")
     print(table.round(0).astype({"elo": int}).to_string())
+    return 0
+
+
+def _print_table(table: pd.DataFrame, decimals: int = 4) -> None:
+    """Print a whole table, with numbers rounded to ``decimals`` places.
+
+    By default pandas abbreviates wide or long tables with "..."; here we want
+    to see every row and column, so we lift those limits for this print only.
+    """
+    with pd.option_context(
+        "display.max_rows", None, "display.max_columns", None, "display.width", 200
+    ):
+        print(table.round(decimals))
+
+
+def _latest_season(matches: pd.DataFrame) -> Season:
+    """The season of the most recent match in the table."""
+    return Season.parse(str(matches["season"].iloc[-1]))
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    """``seriea evaluate``: backtest every model and compare them on the same matches.
+
+    The models are the two baselines (uniform, historical frequencies), the
+    Elo model and the bookmakers. Each is trained only on the seasons before
+    the one it forecasts (see :mod:`seriea.evaluation.backtest`). Three tables
+    follow: the overall comparison, the RPS season by season, and the
+    calibration of the Elo model.
+    """
+    matches = load_matches()
+    seasons = Season.span(args.first, args.last or _latest_season(matches))
+    bookmakers = BookmakerModel(args.odds)
+    models = [UniformModel(), FrequencyModel(), EloModel(), bookmakers]
+    forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
+
+    common = common_matches(forecasts)
+    print(
+        f"Walk-forward backtest, {seasons[0]} to {seasons[-1]}: "
+        f"{len(common)} matches forecast by every model.\n"
+        "Lower is better for every score. rps_vs_reference is the gap from the "
+        f"{bookmakers.name}:\na gap smaller than about two standard errors could be luck.\n"
+    )
+    _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
+    print("\nRanked probability score by season:\n")
+    _print_table(scores_by_season(forecasts, matches))
+    print("\nCalibration of the Elo model (predicted vs observed frequency):\n")
+    _print_table(calibration_table(forecasts["elo"].loc[common], matches["result"]), 3)
+    return 0
+
+
+def cmd_tune_elo(args: argparse.Namespace) -> int:
+    """``seriea tune-elo``: try many Elo settings and rank them.
+
+    The method, and why it uses only seasons before 2015-16, is explained in
+    :mod:`seriea.evaluation.tuning`.
+    """
+    matches = load_matches()
+    seasons = Season.span(args.first, args.last)
+    print(f"Backtesting the Elo model on {seasons[0]} to {seasons[-1]} with every setting...\n")
+    table = tune_elo(matches, seasons)
+    _print_table(table.head(args.top), 5)
+
+    defaults = EloSettings()
+    is_default = (
+        (table["k_factor"] == defaults.k_factor)
+        & (table["home_advantage"] == defaults.home_advantage)
+        & (table["carry_over"] == defaults.carry_over)
+    )
+    if is_default.any():
+        print(f"\nThe current defaults rank {table.index[is_default][0]} of {len(table)}.")
     return 0
 
 
@@ -136,6 +212,49 @@ def build_parser() -> argparse.ArgumentParser:
 
     ratings = commands.add_parser("ratings", help="show the current Elo ratings")
     ratings.set_defaults(handler=cmd_ratings)
+
+    evaluate = commands.add_parser(
+        "evaluate", help="backtest the models on past seasons and compare them"
+    )
+    evaluate.add_argument(
+        "--from",
+        dest="first",
+        type=_season,
+        default=TEST_SEASONS_START,
+        help=f"first season to forecast (default: {TEST_SEASONS_START})",
+    )
+    evaluate.add_argument(
+        "--to",
+        dest="last",
+        type=_season,
+        default=None,
+        help="last season to forecast (default: the latest in the table)",
+    )
+    evaluate.add_argument(
+        "--odds",
+        choices=ODDS_SOURCES,
+        default="avg",
+        help="which bookmaker odds to compare with (default: avg)",
+    )
+    evaluate.set_defaults(handler=cmd_evaluate)
+
+    tune = commands.add_parser("tune-elo", help="search the best Elo settings on past seasons")
+    tune.add_argument(
+        "--from",
+        dest="first",
+        type=_season,
+        default=TUNING_SEASONS[0],
+        help=f"first season to score (default: {TUNING_SEASONS[0]})",
+    )
+    tune.add_argument(
+        "--to",
+        dest="last",
+        type=_season,
+        default=TUNING_SEASONS[1],
+        help=f"last season to score (default: {TUNING_SEASONS[1]})",
+    )
+    tune.add_argument("--top", type=int, default=10, help="how many settings to show")
+    tune.set_defaults(handler=cmd_tune_elo)
     return parser
 
 
@@ -151,8 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     # A check that involves two options together, which argparse cannot express
     # on its own. parser.error prints the message and exits with code 2.
-    if args.command == "update" and args.last is not None and args.first > args.last:
-        parser.error(f"--from {args.first} comes after --to {args.last}")
+    first, last = getattr(args, "first", None), getattr(args, "last", None)
+    if first is not None and last is not None and first > last:
+        parser.error(f"--from {first} comes after --to {last}")
 
     # Messages from the whole package go through the standard "logging" module.
     # Here we decide how much of it is shown: everything with -v, otherwise

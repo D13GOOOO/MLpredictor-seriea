@@ -9,8 +9,9 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 and 2 of 6 complete: the data foundation, historical xG and Elo
-> ratings. See the [roadmap](#roadmap).
+> **Status:** phases 1 to 3 of 17 complete: the data foundation, historical xG, Elo
+> ratings and the evaluation framework. See the [roadmap](#roadmap) and the
+> [first results](#results-so-far).
 
 ## Quick start
 
@@ -27,6 +28,8 @@ pip install --no-deps -e .
 seriea update    # download every Serie A season since 1993-94 (about a minute the first time)
 seriea info      # season-by-season overview of what was downloaded
 seriea ratings   # current Elo ratings of the teams
+seriea evaluate  # backtest the models on 2015-16 onwards and compare them with the bookmakers
+seriea tune-elo  # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
 ```
 
 From Python or a notebook:
@@ -43,14 +46,46 @@ matches = matches.join(compute_elo(matches))  # adds pre-match Elo ratings (docs
 
 ## Roadmap
 
+The work is split into small phases, tackled one at a time. Each phase ends
+with its tests, its documentation and, for every new model, a walk-forward
+evaluation against the bookmakers on the test seasons (2015-16 onwards).
+
+**Foundations**
+
 | Phase | Content | Status |
 |---|---|---|
 | 1. Data foundation | Safe downloads, football-data.co.uk ingestion (results, stats, odds), cleaning, validation, CLI | ✅ Done |
 | 2. Richer data | Historical xG from Understat (via the Internet Archive), cross-checked against the main source; our own Elo ratings | ✅ Done |
-| 3. Evaluation framework | Walk-forward backtesting, log loss / RPS / calibration, baselines incl. bookmaker odds | Planned |
-| 4. Models | Elo, Dixon–Coles with time decay (goals and xG), machine-learning model on pre-match features | Planned |
-| 5. Season simulation | Real remaining fixtures, goal-level Monte Carlo: title, Champions League and relegation odds | Planned |
-| 6. Interfaces | Full CLI, Streamlit dashboard, analysis notebooks | Planned |
+| 3. Evaluation framework | Walk-forward backtesting, log loss / RPS / Brier / calibration, baselines and bookmaker odds, Elo model with tuned settings | ✅ Done |
+
+**Models**
+
+| Phase | Content | Status |
+|---|---|---|
+| 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | Planned |
+| 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | Planned |
+| 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1) and time decay, tuned on the tuning seasons | Planned |
+| 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two | Planned |
+| 8. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs), each checked for look-ahead | Planned |
+| 9. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
+| 10. Ensembles and calibration | Combining models, recalibrating their probabilities, final comparison with the bookmakers | Planned |
+
+**Season simulation**
+
+| Phase | Content | Status |
+|---|---|---|
+| 11. Fixtures | A reliable source for the full fixture list of the current season, validated and cached | Planned |
+| 12. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
+| 13. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
+
+**Interfaces**
+
+| Phase | Content | Status |
+|---|---|---|
+| 14. Command line | `seriea predict` for the next matches, `seriea simulate` for the season, tidy output | Planned |
+| 15. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
+| 16. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
+| 17. Finishing touches | Automatic checks on every change (continuous integration), final documentation review | Planned |
 
 ## Project layout
 
@@ -60,6 +95,7 @@ src/seriea/
 ├── config.py         where data is stored
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
+├── forecasts.py      the shape of a forecast: home/draw/away probabilities
 ├── data/
 │   ├── http.py           the only way the project talks to the internet
 │   ├── storage.py        atomic file writes
@@ -69,22 +105,52 @@ src/seriea/
 │   ├── validation.py     sanity checks on the match table
 │   ├── pipeline.py       update_matches() / load_matches()
 │   └── summary.py        overviews for the CLI and notebooks
-└── ratings/
-    └── elo.py            Elo ratings computed from the results
+├── ratings/
+│   └── elo.py            Elo ratings computed from the results
+├── evaluation/
+│   ├── metrics.py        log loss, RPS, Brier score, calibration tables
+│   ├── backtest.py       walk-forward backtest and the Model interface
+│   ├── report.py         models side by side, on the same matches
+│   └── tuning.py         choosing the Elo settings on past seasons
+└── models/
+    ├── baselines.py      1/3 each; historical frequencies
+    ├── bookmakers.py     probabilities implied by the betting odds
+    ├── ordered_logit.py  from one strength gap to three probabilities
+    └── elo.py            the Elo model
 tests/                offline unit tests (+ opt-in network tests)
 docs/
 ├── data.md           sources, table schema, coverage, validation
-├── ratings.md        how the Elo ratings work
+├── ratings.md        how the Elo ratings work and how their settings were chosen
+├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, dependency updates, PyCharm
 LICENSE               proprietary license, all rights reserved
 ```
+
+## Results so far
+
+Walk-forward backtest on the 4,329 Serie A matches from 2015-16 to December
+2026. Every forecast was made by a model trained only on earlier seasons.
+The scores are ranked probability scores, where lower is better:
+
+| Model | RPS |
+|---|---|
+| Bookmakers (average odds, margin removed) | **0.1885** |
+| Elo model | 0.1947 |
+| Historical home/draw/away frequencies | 0.2315 |
+| 1/3 each | 0.2357 |
+
+Elo gets most of the way from the naive baselines to the bookmakers, but the
+bookmakers remain clearly better in every season. The details, including a
+striking decline of the home advantage, are in
+[docs/evaluation.md](docs/evaluation.md).
 
 ## Design principles
 
 - **Simple parts.** Each module does one job and starts with a docstring that
   explains it. Plain functions and dataclasses; no clever frameworks.
 - **No look-ahead.** A prediction for a match may only use information
-  available before kick-off. The evaluation framework will enforce it.
+  available before kick-off. The backtest hides every outcome from the model
+  it tests, and the tests check that features never use later matches.
 - **Fail loudly on bad data.** Downloads are validated before they are saved;
   an unknown team name or an inconsistent score stops the pipeline.
 - **Secure by default.** Network access only over HTTPS to an allowlist of

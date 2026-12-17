@@ -29,9 +29,9 @@ react, and ``G`` makes wider wins count more (see
 * a share of each rating is pulled back towards the league average between
   seasons, because squads change over the summer;
 * promoted teams start from the average rating of the teams they replace;
-* the settings in :class:`EloSettings` are reasonable values from the
-  literature, not yet tuned on our data. Tuning them properly needs the
-  evaluation framework of phase 3 (testing predictions on unseen matches).
+* the settings in :class:`EloSettings` were chosen by testing many
+  combinations on the seasons 2005-06 to 2014-15 (``seriea tune-elo``, see
+  :mod:`seriea.evaluation.tuning` and ``docs/ratings.md``).
 
 **No look-ahead.** :func:`compute_elo` walks through the matches in date
 order and records each team's rating *before* the match is played, so the
@@ -51,22 +51,34 @@ import pandas as pd
 class EloSettings:
     """The knobs of the Elo system.
 
+    The defaults come from a search over 180 combinations, each scored by
+    backtesting the Elo model on the seasons 2005-06 to 2014-15 (the search
+    is described in ``docs/ratings.md`` and can be repeated with
+    ``seriea tune-elo``). The search showed that the results are not very
+    sensitive to the exact values: what matters is to avoid the extremes.
+
     Attributes:
         k_factor: How many points a single match can move a rating (before the
             goal-difference multiplier). Higher values react faster to form
-            but are noisier. 20 is a common choice for club football.
-        home_advantage: The value of playing at home, in rating points.
-            In Serie A the home side wins clearly more often than the away
-            side (see ``seriea info``); 60 points roughly reflects that.
+            but are noisier. 15 scored best; the 20 often used for club
+            football was a close second, 40 clearly worse.
+        home_advantage: The value of playing at home, in rating points, used
+            when updating ratings. Forecasts barely depend on it (every team
+            plays as many home matches as away ones, so the effect evens out,
+            and the Elo model learns the home advantage on its own anyway):
+            values from 20 to 100 scored the same to the fourth decimal. We
+            keep 60, close to the true home advantage of Serie A in the
+            tuning seasons (about 70 points; it has since fallen to about 35).
         initial_rating: The rating every team gets in the very first season of
             the data. Only differences between ratings matter, so the value
             itself is arbitrary; 1500 is the traditional choice.
         carry_over: The share of a team's distance from the league average
             that survives the summer break. 0.8 means that a team 100 points
-            above average starts the next season 80 points above it.
+            above average starts the next season 80 points above it. It
+            scored best together with K = 15.
     """
 
-    k_factor: float = 20.0
+    k_factor: float = 15.0
     home_advantage: float = 60.0
     initial_rating: float = 1500.0
     carry_over: float = 0.8
