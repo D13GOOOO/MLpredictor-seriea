@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,12 @@ name = "serie-a-predictor"
 version = "0.1.0"
 description = "Serie A match outcome models and season simulations built on open football data."
 readme = "README.md"
+authors = [{ name = "Diego Guerini" }]
+# All rights reserved: see LICENSE. "LicenseRef-" is the standard prefix for a
+# license that has no public SPDX identifier, as is the case for a private one.
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
+classifiers = ["Private :: Do Not Upload"]
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.1",

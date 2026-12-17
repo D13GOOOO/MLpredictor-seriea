@@ -1,0 +1,50 @@
+Serie A Predictor - Proprietary License
+
+Copyright (c) 2026 Diego Guerini. All rights reserved.
+
+1. Ownership
+
+   This software, including its source code, tests, documentation and any
+   other file in this repository (together, the "Software"), is the exclusive
+   property of the copyright holder named above. It is protected by copyright
+   law and international treaties.
+
+2. No permission is granted
+
+   Publishing the Software, for example in a public repository, does not make
+   it free to use. Unless the copyright holder has given you written
+   permission first, you may NOT:
+
+   a) copy the Software, in whole or in part;
+   b) modify it, translate it, or create derivative works based on it;
+   c) distribute, publish, sublicense, rent, lend or sell it, or otherwise
+      make it available to anyone else;
+   d) use it, in whole or in part, in another product or service, whether
+      commercial or not.
+
+3. Viewing
+
+   If the Software is hosted on a public platform, you may view it there only
+   to the extent that the platform's own terms of service require. Those terms
+   give you no other right described in section 2.
+
+4. Third-party components
+
+   The Software relies on third-party libraries (such as numpy, pandas,
+   pyarrow and requests). They are not part of the Software and remain under
+   their own licenses. Data downloaded from external sources (such as
+   football-data.co.uk and the Internet Archive) is subject to the terms of
+   those sources and is not covered by this license.
+
+5. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+6. Permissions
+
+   To ask for permission to use the Software, contact the copyright holder
+   through the profile of the account that hosts this repository.

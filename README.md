@@ -76,6 +76,7 @@ docs/
 ├── data.md           sources, table schema, coverage, validation
 ├── ratings.md        how the Elo ratings work
 └── development.md    setup, checks, dependency updates, PyCharm
+LICENSE               proprietary license, all rights reserved
 ```
 
 ## Design principles
@@ -108,3 +109,15 @@ Many thanks to the people who keep these resources free.
 
 This is an educational and research project. Football is noisy and the
 bookmakers' odds are very hard to beat: nothing here is betting advice.
+
+## License
+
+Copyright (c) 2026 Diego Guerini. **All rights reserved.**
+
+This is proprietary software, not open source. The code is visible here, but
+that does not give you the right to use it: without the author's written
+permission you may not copy, modify, distribute or reuse any part of it, for
+commercial purposes or otherwise. See [LICENSE](LICENSE) for the full terms.
+
+The third-party libraries the project depends on keep their own licenses, and
+the downloaded data keeps the terms of the sites it comes from.
