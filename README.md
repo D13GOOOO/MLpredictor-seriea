@@ -1,0 +1,110 @@
+# Serie A Predictor
+
+Probabilistic models for Italian Serie A matches and Monte Carlo simulations of
+the season, built on open football data.
+
+The goal is to answer questions like *"what are the chances of a home win in
+Inter–Juventus?"* or *"how likely is each team to win the title, reach the
+Champions League or be relegated?"* with probabilities that are **honestly
+evaluated**: every model is tested only on matches it has never seen, and
+compared against the bookmakers' odds, the hardest benchmark there is.
+
+> **Status:** phases 1 and 2 of 6 complete: the data foundation, historical xG and Elo
+> ratings. See the [roadmap](#roadmap).
+
+## Quick start
+
+Requires Python 3.12 or newer.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows
+# source .venv/bin/activate       # macOS / Linux
+
+pip install --require-hashes -r requirements-dev.txt
+pip install --no-deps -e .
+
+seriea update    # download every Serie A season since 1993-94 (about a minute the first time)
+seriea info      # season-by-season overview of what was downloaded
+seriea ratings   # current Elo ratings of the teams
+```
+
+From Python or a notebook:
+
+```python
+from seriea.data import load_matches
+
+matches = load_matches()  # one row per match, columns described in docs/data.md
+
+from seriea.ratings.elo import compute_elo
+
+matches = matches.join(compute_elo(matches))  # adds pre-match Elo ratings (docs/ratings.md)
+```
+
+## Roadmap
+
+| Phase | Content | Status |
+|---|---|---|
+| 1. Data foundation | Safe downloads, football-data.co.uk ingestion (results, stats, odds), cleaning, validation, CLI | ✅ Done |
+| 2. Richer data | Historical xG from Understat (via the Internet Archive), cross-checked against the main source; our own Elo ratings | ✅ Done |
+| 3. Evaluation framework | Walk-forward backtesting, log loss / RPS / calibration, baselines incl. bookmaker odds | Planned |
+| 4. Models | Elo, Dixon–Coles with time decay (goals and xG), machine-learning model on pre-match features | Planned |
+| 5. Season simulation | Real remaining fixtures, goal-level Monte Carlo: title, Champions League and relegation odds | Planned |
+| 6. Interfaces | Full CLI, Streamlit dashboard, analysis notebooks | Planned |
+
+## Project layout
+
+```
+src/seriea/
+├── cli.py            the `seriea` command
+├── config.py         where data is stored
+├── seasons.py        the Season type ("2025-26")
+├── teams.py          canonical team names
+├── data/
+│   ├── http.py           the only way the project talks to the internet
+│   ├── storage.py        atomic file writes
+│   ├── football_data.py  football-data.co.uk: download and parsing
+│   ├── wayback.py        reading archived pages from the Internet Archive
+│   ├── understat.py      historical xG from archived Understat pages
+│   ├── validation.py     sanity checks on the match table
+│   ├── pipeline.py       update_matches() / load_matches()
+│   └── summary.py        overviews for the CLI and notebooks
+└── ratings/
+    └── elo.py            Elo ratings computed from the results
+tests/                offline unit tests (+ opt-in network tests)
+docs/
+├── data.md           sources, table schema, coverage, validation
+├── ratings.md        how the Elo ratings work
+└── development.md    setup, checks, dependency updates, PyCharm
+```
+
+## Design principles
+
+- **Simple parts.** Each module does one job and starts with a docstring that
+  explains it. Plain functions and dataclasses; no clever frameworks.
+- **No look-ahead.** A prediction for a match may only use information
+  available before kick-off. The evaluation framework will enforce it.
+- **Fail loudly on bad data.** Downloads are validated before they are saved;
+  an unknown team name or an inconsistent score stops the pipeline.
+- **Secure by default.** Network access only over HTTPS to an allowlist of
+  hosts, with timeouts and size limits; dependencies pinned with hashes and
+  audited with `pip-audit`; no `pickle` for stored artifacts.
+
+## Data sources
+
+- [football-data.co.uk](https://www.football-data.co.uk/): results, match
+  statistics and bookmaker odds for every Serie A season since 1993-94, plus
+  xG from 2026-27.
+- [Understat](https://understat.com/): match xG from 2015-16 to 2024-25, and
+  part of 2025-26. Understat has been offline since November 2026, so the data
+  is read from copies of its pages kept by the
+  [Internet Archive](https://web.archive.org/).
+
+Elo ratings are computed by the project itself. The plan was to use
+[ClubElo](http://clubelo.com/), but its free API closed in September 2026.
+Many thanks to the people who keep these resources free.
+
+## Disclaimer
+
+This is an educational and research project. Football is noisy and the
+bookmakers' odds are very hard to beat: nothing here is betting advice.

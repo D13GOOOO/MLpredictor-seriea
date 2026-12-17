@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "serie-a-predictor"
+version = "0.1.0"
+description = "Serie A match outcome models and season simulations built on open football data."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.1",
+    "pandas>=2.2",
+    "pyarrow>=18",
+    "requests>=2.32",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.13",
+    "pandas-stubs",
+    "pip-audit",
+    "pip-tools",
+    "pytest>=8",
+    "ruff>=0.8",
+    "types-requests",
+]
+
+[project.scripts]
+seriea = "seriea.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# --- Tests -------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Tests that hit the real internet are opt-in: run them with `pytest -m network`.
+addopts = "-ra --strict-markers -m 'not network'"
+markers = ["network: downloads real data from the internet"]
+
+# --- Lint and type checks ----------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "B",            # likely bugs
+    "UP",           # modern syntax
+    "SIM",          # simplifications
+    "N",            # naming
+    "S",            # security (bandit)
+    "RUF",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert is how pytest works
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]

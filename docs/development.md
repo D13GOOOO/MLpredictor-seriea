@@ -1,0 +1,84 @@
+# Development
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows
+# source .venv/bin/activate       # macOS / Linux
+
+pip install --require-hashes -r requirements-dev.txt
+pip install --no-deps -e .
+```
+
+`--require-hashes` makes pip refuse any package whose content differs from the
+one recorded in the lockfile. `-e .` installs the project in editable mode, so
+changes to `src/` take effect without reinstalling.
+
+## Everyday checks
+
+```bash
+pytest                 # offline unit tests (fast)
+pytest -m network      # tests against the real websites (slower, needs internet)
+ruff check .           # lint, including security rules
+ruff format .          # formatting
+mypy                   # static type checks (strict)
+```
+
+All of them should pass before a change is committed.
+
+## Writing style for code
+
+The code is meant to be read by anyone, not only by its authors, so comments
+and docstrings are written in full sentences, as an explanation to a visitor:
+
+- **Every module** opens with a docstring saying what role it plays in the
+  project, how it is organised and why it works the way it does.
+- **Every function and class** has a docstring that explains, in plain words,
+  what it does; when useful, its arguments (`Args:`), what it returns
+  (`Returns:`) and which errors it raises (`Raises:`), plus the reasoning
+  behind any non-obvious choice. Technical terms are welcome, as long as they
+  are explained.
+- **Inline comments** go before the non-obvious steps and explain *why*, not
+  *what*: the code already says what it does.
+- **Tests** have a docstring stating the behaviour they protect.
+
+## Dependencies
+
+`pyproject.toml` lists what the project needs, with loose version bounds.
+The exact versions, with hashes, live in two generated lockfiles:
+
+- `requirements.txt`: runtime dependencies only;
+- `requirements-dev.txt`: runtime + development tools.
+
+After adding or changing a dependency in `pyproject.toml`, regenerate both and
+reinstall:
+
+```bash
+pip-compile --generate-hashes --strip-extras -o requirements.txt pyproject.toml
+pip-compile --generate-hashes --strip-extras --allow-unsafe --extra dev -o requirements-dev.txt pyproject.toml
+pip-sync requirements-dev.txt && pip install --no-deps -e .
+pip-audit -r requirements-dev.txt --require-hashes --disable-pip   # known vulnerabilities
+```
+
+To upgrade everything to the latest allowed versions, add `--upgrade` to the
+two `pip-compile` commands.
+
+## Working in PyCharm
+
+1. **Open** the project folder (`File → Open…`).
+2. **Interpreter:** PyCharm usually detects `.venv` by itself. If it does not,
+   click the interpreter name in the bottom-right status bar →
+   `Add New Interpreter → Add Local Interpreter → Select existing`, and pick
+   `.venv\Scripts\python.exe` in the project folder.
+3. **Source root:** right-click `src` → `Mark Directory as → Sources Root`
+   (and `tests` → `Test Sources Root`).
+4. **Tests:** `Settings → Tools → Python Integrated Tools → Default test runner
+   → pytest`. Then right-click `tests` → `Run 'pytest in tests'`.
+5. **Run the CLI:** open the built-in terminal (`Alt+F12`); it activates
+   `.venv` automatically, so `seriea info` works directly.
+6. **Optional, Ruff in the editor:** search "Ruff" in `Settings` (install the
+   Ruff plugin from `Plugins` if it is not there) and point it to
+   `.venv\Scripts\ruff.exe`, to see lint warnings while typing.
+
+The `.idea/` folder PyCharm creates is ignored by git.

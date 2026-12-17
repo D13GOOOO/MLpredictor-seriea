@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environment
+.venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+.virtual_documents/
+
+# Editors
+.idea/
+.vscode/
+
+# Downloaded and generated data: rebuild it with `seriea update`
+data/
