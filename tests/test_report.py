@@ -1,12 +1,14 @@
 """Tests for the comparison tables (``seriea.evaluation.report``) and the Elo tuning."""
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.report import common_matches, compare_models, scores_by_season
-from seriea.evaluation.tuning import tune_elo
+from seriea.evaluation.tuning import rank_of_defaults, tune_elo
 from seriea.forecasts import make_forecast
 from seriea.models.baselines import UniformModel
 from seriea.models.bookmakers import BookmakerModel
@@ -62,3 +64,37 @@ def test_tune_elo_ranks_every_combination() -> None:
     assert table["rps"].is_monotonic_increasing
     with pytest.raises(ValueError, match="Unknown Elo settings"):
         tune_elo(matches, [Season(2012)], {"speed": (1.0,)})
+
+
+def test_tune_elo_also_tunes_the_model_options() -> None:
+    """The training window and the half-life can be tuned like the Elo settings.
+
+    An infinite half-life is how the grid spells "no decay".
+    """
+    matches = synthetic_league(seasons=3)
+    grid = {"seasons": (1, 2), "half_life_days": (math.inf, 180.0)}
+
+    table = tune_elo(matches, [Season(2012)], grid)
+
+    assert len(table) == 4
+    assert set(table.columns) == {"seasons", "half_life_days", "rps", "log_loss"}
+    assert table["rps"].nunique() > 1  # the options really reach the model
+
+
+def test_rank_of_defaults_finds_the_settings_in_use() -> None:
+    """The rank of the settings in use is found when the grid has them, and is None otherwise.
+
+    A half-life of ``None`` (no decay, as the model spells it) and an infinite
+    one (as the grid spells it) must be recognised as the same thing.
+    """
+    matches = synthetic_league(seasons=3)
+    table = tune_elo(
+        matches, [Season(2012)], {"k_factor": (15.0, 30.0), "half_life_days": (math.inf, 90.0)}
+    )
+
+    rank = rank_of_defaults(table, {"k_factor": 30.0, "half_life_days": None})
+    assert rank is not None
+    assert table.loc[rank, "k_factor"] == 30.0
+    assert table.loc[rank, "half_life_days"] == math.inf
+
+    assert rank_of_defaults(table, {"k_factor": 20.0, "half_life_days": None}) is None

@@ -16,6 +16,7 @@ Examples::
     seriea evaluate                   # backtest the models, compare with the bookmakers
     seriea evaluate --odds avg_close  # same, against the closing odds
     seriea tune-elo                   # search the best Elo settings (about a minute)
+    seriea tune-recency               # search how fast old matches should fade
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 import pandas as pd
 
@@ -40,11 +41,18 @@ from seriea.data.validation import DataValidationError
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
 from seriea.evaluation.report import common_matches, compare_models, scores_by_season
-from seriea.evaluation.tuning import TEST_SEASONS_START, TUNING_SEASONS, tune_elo
+from seriea.evaluation.tuning import (
+    DEFAULT_GRID,
+    RECENCY_GRID,
+    TEST_SEASONS_START,
+    TUNING_SEASONS,
+    rank_of_defaults,
+    tune_elo,
+)
 from seriea.models.baselines import FrequencyModel, UniformModel
 from seriea.models.bookmakers import ODDS_SOURCES, BookmakerModel
 from seriea.models.elo import EloModel
-from seriea.ratings.elo import EloSettings, final_ratings
+from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
 
@@ -153,27 +161,41 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_tune_elo(args: argparse.Namespace) -> int:
-    """``seriea tune-elo``: try many Elo settings and rank them.
+def _run_tuning(args: argparse.Namespace, grid: Mapping[str, Sequence[float]]) -> int:
+    """Backtest the Elo model with every combination of ``grid`` and print the best ones.
 
-    The method, and why it uses only seasons before 2015-16, is explained in
-    :mod:`seriea.evaluation.tuning`.
+    Shared by ``tune-elo`` and ``tune-recency``, which differ only in the grid.
+    After the ranking, it says where the current defaults stand, if the grid
+    contains them: a default far from the top would be worth changing.
     """
     matches = load_matches()
     seasons = Season.span(args.first, args.last)
     print(f"Backtesting the Elo model on {seasons[0]} to {seasons[-1]} with every setting...\n")
-    table = tune_elo(matches, seasons)
+    table = tune_elo(matches, seasons, grid)
     _print_table(table.head(args.top), 5)
 
-    defaults = EloSettings()
-    is_default = (
-        (table["k_factor"] == defaults.k_factor)
-        & (table["home_advantage"] == defaults.home_advantage)
-        & (table["carry_over"] == defaults.carry_over)
-    )
-    if is_default.any():
-        print(f"\nThe current defaults rank {table.index[is_default][0]} of {len(table)}.")
+    rank = rank_of_defaults(table)
+    if rank is not None:
+        print(f"\nThe current defaults rank {rank} of {len(table)}.")
     return 0
+
+
+def cmd_tune_elo(args: argparse.Namespace) -> int:
+    """``seriea tune-elo``: try many Elo rating settings and rank them.
+
+    The method, and why it uses only seasons before 2015-16, is explained in
+    :mod:`seriea.evaluation.tuning`.
+    """
+    return _run_tuning(args, DEFAULT_GRID)
+
+
+def cmd_tune_recency(args: argparse.Namespace) -> int:
+    """``seriea tune-recency``: try many training windows and half-lives and rank them.
+
+    The rating settings stay at their (already tuned) defaults; only how the
+    model weighs past matches changes. A half-life of ``inf`` means no decay.
+    """
+    return _run_tuning(args, RECENCY_GRID)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -238,23 +260,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluate.set_defaults(handler=cmd_evaluate)
 
-    tune = commands.add_parser("tune-elo", help="search the best Elo settings on past seasons")
-    tune.add_argument(
-        "--from",
-        dest="first",
-        type=_season,
-        default=TUNING_SEASONS[0],
-        help=f"first season to score (default: {TUNING_SEASONS[0]})",
+    # The two tuning commands take the same options; only the grid differs.
+    tuning_commands = (
+        ("tune-elo", "search the best Elo settings on past seasons", cmd_tune_elo),
+        ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
     )
-    tune.add_argument(
-        "--to",
-        dest="last",
-        type=_season,
-        default=TUNING_SEASONS[1],
-        help=f"last season to score (default: {TUNING_SEASONS[1]})",
-    )
-    tune.add_argument("--top", type=int, default=10, help="how many settings to show")
-    tune.set_defaults(handler=cmd_tune_elo)
+    for name, help_text, handler in tuning_commands:
+        tune = commands.add_parser(name, help=help_text)
+        tune.add_argument(
+            "--from",
+            dest="first",
+            type=_season,
+            default=TUNING_SEASONS[0],
+            help=f"first season to score (default: {TUNING_SEASONS[0]})",
+        )
+        tune.add_argument(
+            "--to",
+            dest="last",
+            type=_season,
+            default=TUNING_SEASONS[1],
+            help=f"last season to score (default: {TUNING_SEASONS[1]})",
+        )
+        tune.add_argument("--top", type=int, default=10, help="how many settings to show")
+        tune.set_defaults(handler=handler)
     return parser
 
 

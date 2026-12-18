@@ -30,6 +30,12 @@ exactly the case for home win > draw > away win.
 model gives to the results that really happened in the training matches
 (*maximum likelihood*). Equivalently, they minimise the average log loss,
 the same score used in the evaluation. SciPy's optimiser does the search.
+
+**Weights.** Optionally, each training match can carry a weight saying how
+much it should count, and the average log loss becomes a *weighted* average.
+A weight of 2 counts a match twice, a weight of 0 ignores it. The Elo model
+uses this to let old matches fade (see :mod:`seriea.recency`): football
+changes, and recent matches say more about the present than old ones.
 """
 
 from __future__ import annotations
@@ -77,14 +83,38 @@ def _unpack(parameters: np.ndarray) -> OrderedLogit:
     return OrderedLogit(float(slope), float(lower_cut), float(lower_cut + np.exp(log_gap)))
 
 
-def _mean_log_loss(parameters: np.ndarray, gap: np.ndarray, outcomes: np.ndarray) -> float:
-    """The quantity the optimiser minimises: the average log loss on the training matches."""
+def _mean_log_loss(
+    parameters: np.ndarray, gap: np.ndarray, outcomes: np.ndarray, weights: np.ndarray
+) -> float:
+    """The quantity the optimiser minimises: the (weighted) average log loss of the matches."""
     probabilities = _unpack(parameters).probabilities(gap)
     given_to_result = probabilities[np.arange(len(outcomes)), outcomes]
-    return float(-np.log(np.maximum(given_to_result, 1e-15)).mean())
+    return float(np.average(-np.log(np.maximum(given_to_result, 1e-15)), weights=weights))
 
 
-def fit_ordered_logit(gap: np.ndarray, outcomes: np.ndarray) -> OrderedLogit:
+def _check_weights(weights: np.ndarray | None, count: int) -> np.ndarray:
+    """Return the weights as numbers, or equal weights if there are none; refuse unusable ones.
+
+    Raises:
+        ValueError: If there is not one weight per match, if a weight is
+            negative or missing, or if they are all zero, which would leave
+            nothing to learn from.
+    """
+    if weights is None:
+        return np.ones(count)
+    weights = np.asarray(weights, dtype=float)
+    if weights.shape != (count,):
+        raise ValueError(f"Need one weight per match: got {weights.size} for {count} matches")
+    if not np.isfinite(weights).all() or (weights < 0).any():
+        raise ValueError("Every weight must be a finite number, zero or more")
+    if not weights.sum() > 0:
+        raise ValueError("At least one match needs a weight above zero")
+    return weights
+
+
+def fit_ordered_logit(
+    gap: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None = None
+) -> OrderedLogit:
     """Fit the model on past matches.
 
     Args:
@@ -92,12 +122,17 @@ def fit_ordered_logit(gap: np.ndarray, outcomes: np.ndarray) -> OrderedLogit:
         outcomes: The result of each match as a number: 0 for a home win,
             1 for a draw, 2 for an away win (the column of the result in
             :data:`~seriea.forecasts.RESULTS`).
+        weights: How much each match counts, for instance the time-decay
+            weights of :func:`seriea.recency.decay_weights`. Only their
+            proportions matter: multiplying them all by the same number
+            changes nothing. ``None`` gives every match the same weight.
 
     Returns:
         The fitted model.
 
     Raises:
-        ValueError: If there are no matches, or the inputs do not line up.
+        ValueError: If there are no matches, the inputs do not line up, or the
+            weights are unusable (see :func:`_check_weights`).
         RuntimeError: If the optimiser fails to converge, which with this
             well-behaved problem would point to broken input data.
     """
@@ -107,18 +142,19 @@ def fit_ordered_logit(gap: np.ndarray, outcomes: np.ndarray) -> OrderedLogit:
         raise ValueError("Need the same, non-zero number of gaps and outcomes")
     if not np.isfinite(gap).all():
         raise ValueError("The strength gaps must all be finite numbers")
+    weights = _check_weights(weights, len(gap))
 
     # Start the search from a sensible place: no effect of the gap (slope 0)
-    # and thresholds that reproduce the overall share of away wins and draws.
-    # The shares are kept away from 0 and 1 so that the logarithms are finite
-    # even on a tiny training set.
-    away_share = np.clip(np.mean(outcomes == 2), 0.01, 0.98)
-    draw_share = np.clip(np.mean(outcomes == 1), 0.01, 0.99 - away_share)
+    # and thresholds that reproduce the (weighted) share of away wins and
+    # draws. The shares are kept away from 0 and 1 so that the logarithms are
+    # finite even on a tiny training set.
+    away_share = np.clip(np.average(outcomes == 2, weights=weights), 0.01, 0.98)
+    draw_share = np.clip(np.average(outcomes == 1, weights=weights), 0.01, 0.99 - away_share)
     lower_cut = logit(away_share)
     upper_cut = logit(away_share + draw_share)
     start = np.array([0.0, lower_cut, np.log(upper_cut - lower_cut)])
 
-    result = minimize(_mean_log_loss, start, args=(gap, outcomes), method="BFGS")
+    result = minimize(_mean_log_loss, start, args=(gap, outcomes, weights), method="BFGS")
     # BFGS sometimes reports a "precision loss" warning at the very end of a
     # search that has in fact converged; we only fail if the answer is unusable.
     if not np.isfinite(result.x).all():

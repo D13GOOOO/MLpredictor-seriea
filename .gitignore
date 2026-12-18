@@ -21,5 +21,8 @@ dist/
 .idea/
 .vscode/
 
+# Personal Claude Code settings (permissions of this machine only)
+.claude/settings.local.json
+
 # Downloaded and generated data: rebuild it with `seriea update`
 data/

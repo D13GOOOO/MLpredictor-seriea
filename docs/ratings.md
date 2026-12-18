@@ -66,9 +66,11 @@ final_ratings(matches)  # current table, also shown by `seriea ratings`
 A rating gap is not yet a forecast. Elo's expected score counts a draw as
 half a win, so it cannot say how likely a draw is. The Elo *model*
 (`src/seriea/models/elo.py`) adds that step: an ordered logistic regression,
-fitted on the previous ten seasons, turns the pre-match gap into home, draw
-and away probabilities. How well it does against the other models and the
-bookmakers is in [evaluation.md](evaluation.md).
+fitted on the previous fifteen seasons, turns the pre-match gap into home,
+draw and away probabilities. In that fit recent matches count more than old
+ones (see [How old matches fade](#how-old-matches-fade)). How well it does
+against the other models and the bookmakers is in
+[evaluation.md](evaluation.md).
 
 ## How the settings were chosen
 
@@ -103,5 +105,69 @@ What the search found:
   72 points, from the average score of home sides with a win counting 1 and
   a draw 0.5; it has since fallen to about 35).
 
-With these settings the defaults rank 4th of 180, level with the first
-(0.19834).
+With these settings the defaults ranked 4th of 180, level with the first
+(0.19834). After phase 4 changed how the model is fitted (next section), the
+search was run again: the defaults rank 3rd of 180, level with the first at
+0.19831, so they were kept.
+
+## How old matches fade
+
+Football changes, and the clearest change in our data is the home advantage:
+about 72 Elo points in 2005-15, about 35 in 2015-26. The ratings themselves
+are not much affected by it (see above), but the *model* is: the ordered
+logistic regression is where it learns how much playing at home is worth. If
+every training match counts the same, the older seasons keep pulling that
+estimate back towards the old, larger value.
+
+So the regression is fitted with **time-decay weights**
+(`src/seriea/recency.py`): each training match counts
+
+```
+weight = 0.5 ** (age_in_days / half_life_days)
+```
+
+where the age is counted back from the latest training match. With a
+half-life of three years, a match from three years before counts half as
+much, one from six years before a quarter. Nothing is thrown away; old
+matches just count less and less. It is the same decay Dixon and Coles used
+in their classic model of football scores (1997).
+
+### How the half-life was chosen
+
+`seriea tune-recency` backtests the model with every combination of a
+training window and a half-life, keeping the rating settings above fixed:
+
+| Option | Values tried |
+|---|---|
+| `seasons` (window) | 5, 10, 15, 20 |
+| `half_life_days` | 90, 180, 365, 730, 1095, 1460, 2190, and `inf` (no decay) |
+
+As for the settings, each combination is scored on **2005-06 to 2014-15**
+only, and the rule was fixed before the search: the best RPS wins. A first
+search stopped at a 15-season window, which won; since a winner at the edge
+of a grid suggests that the grid is too narrow, the window was extended to
+20 seasons and the search repeated. The winner did not change.
+
+What the search found:
+
+| Window | Half-life | RPS | Log loss |
+|---|---|---|---|
+| **15 seasons** | **1095 days (3 years)** | **0.19831** | **0.99423** |
+| 15 seasons | 730 days | 0.19831 | 0.99423 |
+| 10 seasons | 1095 days | 0.19832 | 0.99424 |
+| 10 seasons (old default) | no decay | 0.19834 | 0.99445 |
+| 15 seasons | 180 days | 0.19847 | 0.99511 |
+| any | 90 days | 0.19872 | 0.99665 |
+
+- **On the tuning seasons the gain is tiny**, as expected: in 2005-15 the
+  home advantage was stable, so there was little drift to follow.
+- **Half-lives from two to six years are all about equally good** (RPS 0.19831
+  to 0.19834), one year is slightly worse (0.19835). Shorter ones are clearly
+  worse: with a half-life of three or six months, only the last season or two
+  really count, and the fitted numbers get noisy.
+- The winner, **15 seasons with a half-life of 1095 days**, became the default
+  of `EloModel`.
+
+On the test seasons, where the home advantage did fall, the change helps a
+little but consistently: see
+[evaluation.md](evaluation.md#phase-4-letting-old-matches-fade).
