@@ -40,3 +40,29 @@ def test_seasons_in_the_wrong_order_are_refused() -> None:
     with pytest.raises(SystemExit) as stopped:
         cli.main(["tune-elo", "--from", "2014-15", "--to", "2010-11"])
     assert stopped.value.code == 2
+
+
+def test_tune_recency_ranks_half_lives(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-recency`` ranks windows and half-lives and says where the defaults stand."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+
+    assert cli.main(["tune-recency", "--from", "2012-13", "--to", "2012-13", "--top", "3"]) == 0
+
+    output = capsys.readouterr().out
+    assert "half_life_days" in output
+    assert "The current defaults rank" in output
+    assert "of 24." in output
+
+
+def test_tune_elo_says_where_the_defaults_stand(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-elo`` still reports the rank of the current settings."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    monkeypatch.setattr(cli, "DEFAULT_GRID", {"k_factor": (15.0, 30.0)})
+
+    assert cli.main(["tune-elo", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    assert "The current defaults rank" in capsys.readouterr().out
