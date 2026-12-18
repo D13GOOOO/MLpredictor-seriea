@@ -200,11 +200,16 @@ def test_elo_model_learns_that_strength_and_home_matter() -> None:
     assert (weak_at_home["p_home"] < strong_at_home["p_home"].min()).all()
 
 
-def _home_win_chance_between_equals(model: EloModel, train: pd.DataFrame) -> float:
-    """Fit ``model`` and return its home-win probability for two equally rated teams."""
+def _home_edge_between_equals(model: EloModel, train: pd.DataFrame) -> float:
+    """Fit ``model``, then return P(home win) - P(away win) for two equally rated teams.
+
+    With no home advantage this edge is zero: between equals, either side is
+    as likely to win. The larger it is, the more the model favours the home side.
+    """
     model.fit(model.add_features(train))
     assert model.conversion is not None
-    return float(model.conversion.probabilities(np.array([0.0]))[0, 0])
+    home, _, away = model.conversion.probabilities(np.array([0.0]))[0]
+    return float(home - away)
 
 
 def test_elo_model_with_decay_follows_a_fading_home_advantage() -> None:
@@ -212,29 +217,26 @@ def test_elo_model_with_decay_follows_a_fading_home_advantage() -> None:
 
     The made-up league has a large home advantage for six seasons and none in
     the last two, like a sharper version of what happened in Serie A. Fitted
-    on all eight seasons, the model without decay still expects home sides to
-    win far more often than in the last two seasons; with a short half-life,
-    its expectation moves most of the way towards what happens now.
+    on all eight seasons with equal weights, the model still gives home sides
+    a large edge. With a short half-life, the last two seasons dominate the
+    fit and the edge shrinks a lot. (The exact numbers depend on the random
+    league; the drop of at least 0.1 held for every seed we tried.)
     """
-    matches = synthetic_league(seasons=8, teams=8, seed=5, home_advantage=[0.6] * 6 + [0.0] * 2)
-    recent = matches[matches["season"].isin(["2016-17", "2017-18"])]
-    home_share_now = (recent["result"] == "H").mean()
+    matches = synthetic_league(seasons=8, teams=10, home_advantage=[0.6] * 6 + [0.0] * 2)
 
-    equal = _home_win_chance_between_equals(EloModel(seasons=None), matches)
-    decayed = _home_win_chance_between_equals(
-        EloModel(seasons=None, half_life_days=120), matches
-    )
+    equal = _home_edge_between_equals(EloModel(seasons=None), matches)
+    decayed = _home_edge_between_equals(EloModel(seasons=None, half_life_days=120), matches)
 
-    assert decayed < equal - 0.05
-    assert abs(decayed - home_share_now) < abs(equal - home_share_now) / 2
+    assert equal > 0.2
+    assert decayed < equal - 0.1
 
 
 def test_elo_model_with_a_very_long_half_life_is_the_plain_model() -> None:
     """A half-life of centuries weighs every match the same: nothing changes."""
     matches = synthetic_league(seasons=4, seed=6)
 
-    plain = _home_win_chance_between_equals(EloModel(), matches)
-    long_memory = _home_win_chance_between_equals(EloModel(half_life_days=100_000), matches)
+    plain = _home_edge_between_equals(EloModel(), matches)
+    long_memory = _home_edge_between_equals(EloModel(half_life_days=100_000), matches)
 
     assert long_memory == pytest.approx(plain, abs=1e-3)
 

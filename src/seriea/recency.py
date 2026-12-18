@@ -44,6 +44,22 @@ import pandas as pd
 _SECONDS_PER_DAY = 86_400.0
 
 
+def check_half_life(half_life_days: float | None) -> None:
+    """Refuse a half-life that has no meaning: zero, negative or not a number.
+
+    ``None`` (no decay) and infinity (the same thing, written as a number) are
+    accepted. Models call this when they are created, so that a wrong setting
+    is caught at once rather than halfway through a long backtest.
+
+    Raises:
+        ValueError: If ``half_life_days`` is not a positive number.
+    """
+    # Written as "not > 0" so that NaN, which fails every comparison, is
+    # refused too.
+    if half_life_days is not None and not half_life_days > 0:
+        raise ValueError(f"The half-life must be a positive number of days, not {half_life_days}")
+
+
 def decay_weights(
     dates: pd.Series, reference: pd.Timestamp, half_life_days: float | None
 ) -> np.ndarray:
@@ -65,10 +81,7 @@ def decay_weights(
         ValueError: If the half-life is not a positive number, if a date is
             missing, or if a match is later than ``reference``.
     """
-    if half_life_days is not None and not half_life_days > 0:
-        # Written as "not > 0" so that NaN, which fails every comparison, is
-        # refused too.
-        raise ValueError(f"The half-life must be a positive number of days, not {half_life_days}")
+    check_half_life(half_life_days)
     if dates.isna().any():
         raise ValueError("Every match needs a date to be given a weight")
 

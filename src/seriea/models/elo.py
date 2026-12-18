@@ -19,6 +19,13 @@ How the pieces fit in the backtest (see :mod:`seriea.evaluation.backtest`):
   results;
 * :meth:`EloModel.fit` learns the conversion on recent training seasons;
 * :meth:`EloModel.predict` applies it to the test matches.
+
+**Old matches fade.** Optionally, the conversion is fitted with time-decay
+weights (:mod:`seriea.recency`): a training match counts less the older it is,
+halving every ``half_life_days``. This matters because the conversion is also
+where the model learns the home advantage, which in Serie A has roughly halved
+since 2015. With equal weights, ten seasons of history drag the estimate back
+towards the old, larger value; with decay, the last couple of seasons dominate.
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ from seriea.evaluation.metrics import outcome_matrix
 from seriea.forecasts import make_forecast
 from seriea.models.ordered_logit import OrderedLogit, fit_ordered_logit
 from seriea.ratings.elo import EloSettings, compute_elo
+from seriea.recency import check_half_life, decay_weights
 
 ELO_COLUMNS: list[str] = ["home_elo", "away_elo", "home_elo_expected"]
 """The columns that :func:`~seriea.ratings.elo.compute_elo` adds to the table."""
@@ -54,13 +62,26 @@ class EloModel(Model):
             matches while ignoring the first years of the data, when every
             team had only just been given the same starting rating and the
             ratings did not mean much yet.
+        half_life_days: After how many days a training match counts half as
+            much as the latest one (see :mod:`seriea.recency`). ``None`` gives
+            every match in the window the same weight.
+
+    Raises:
+        ValueError: If ``half_life_days`` is not a positive number.
     """
 
     name = "elo"
 
-    def __init__(self, settings: EloSettings | None = None, seasons: int | None = 10) -> None:
+    def __init__(
+        self,
+        settings: EloSettings | None = None,
+        seasons: int | None = 10,
+        half_life_days: float | None = None,
+    ) -> None:
+        check_half_life(half_life_days)
         self.settings = settings or EloSettings()
         self.seasons = seasons
+        self.half_life_days = half_life_days
         self.conversion: OrderedLogit | None = None
 
     def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
@@ -69,12 +90,18 @@ class EloModel(Model):
         return table.join(compute_elo(table, self.settings))
 
     def fit(self, train: pd.DataFrame) -> None:
-        """Learn how the rating gap translates into probabilities."""
+        """Learn how the rating gap translates into probabilities.
+
+        Ages for the time-decay weights are counted back from the latest
+        training match: it is the most up-to-date information the model has
+        when it is asked about the next season.
+        """
         recent = recent_seasons(train, self.seasons)
         # outcome_matrix marks each result with a 1 in its column (home, draw,
         # away); argmax finds that column, giving 0, 1 or 2 per match.
         outcomes = outcome_matrix(recent["result"]).argmax(axis=1)
-        self.conversion = fit_ordered_logit(_gap(recent), outcomes)
+        weights = decay_weights(recent["date"], recent["date"].max(), self.half_life_days)
+        self.conversion = fit_ordered_logit(_gap(recent), outcomes, weights)
 
     def predict(self, test: pd.DataFrame) -> pd.DataFrame:
         """Convert each match's rating gap into probabilities.
