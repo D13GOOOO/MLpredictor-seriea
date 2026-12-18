@@ -69,7 +69,7 @@ standard error. A gap smaller than about two standard errors could be chance.
 |---|---|---|
 | `uniform` | Nothing: 1/3 each. Any model must beat it. | `models/baselines.py` |
 | `frequencies` | How often each result happened in the last 5 seasons: that home sides win more, but not who is playing. | `models/baselines.py` |
-| `elo` | Each team's Elo rating before the match. The rating gap is turned into three probabilities by an ordered logistic regression fitted on the previous 10 seasons. | `models/elo.py`, `models/ordered_logit.py` |
+| `elo` | Each team's Elo rating before the match. The rating gap is turned into three probabilities by an ordered logistic regression fitted on the previous 15 seasons, where a match counts half as much every three years it ages. | `models/elo.py`, `models/ordered_logit.py` |
 | `bookmakers` | The betting odds, with the bookmaker's margin removed by proportional normalisation. The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
@@ -84,14 +84,14 @@ The 4,329 matches with average pre-match odds (all of them except one in
 | Model | Log loss | RPS | Brier | RPS gap from bookmakers |
 |---|---|---|---|---|
 | bookmakers (avg) | 0.9493 | **0.1885** | 0.5623 | — |
-| elo | 0.9691 | 0.1947 | 0.5759 | +0.0061 ± 0.0008 |
+| elo | 0.9683 | 0.1944 | 0.5753 | +0.0059 ± 0.0008 |
 | frequencies | 1.0774 | 0.2315 | 0.6523 | +0.0430 ± 0.0020 |
 | uniform | 1.0986 | 0.2357 | 0.6667 | +0.0471 ± 0.0021 |
 
 What this says:
 
 - **Elo captures most of what there is to know.** It closes about 86% of the
-  gap between the historical frequencies and the bookmakers (0.0430 → 0.0061
+  gap between the historical frequencies and the bookmakers (0.0430 → 0.0059
   in RPS).
 - **The bookmakers are still clearly better.** The remaining gap is more than
   seven standard errors, so it is not luck. The bookmakers win in *every one*
@@ -101,35 +101,74 @@ What this says:
 - **Closing odds are only slightly better than pre-match ones.** On the 2,477
   matches that have all of them (2019-20 to mid 2025-26), Pinnacle's closing
   odds score 0.1898, the average closing odds 0.1900, the average pre-match
-  odds 0.1905 and Elo 0.1962. Most of what the market knows is already in the
+  odds 0.1905 and Elo 0.1959. Most of what the market knows is already in the
   price days before the match.
 
 ### Calibration of the Elo model, and the vanishing home advantage
 
-The calibration table of `seriea evaluate` shows a consistent pattern: Elo
-gives the **home side a few points too much**. When it says 75%, the home side
-wins about 69% of the time. It also gives the **away side a few points too
-little**: at 45-60% the away side wins 5-6 points more often than predicted.
+Up to phase 3, the calibration table of `seriea evaluate` showed a consistent
+pattern: Elo gave the **home side a few points too much**. When it said 75%,
+the home side won about 69% of the time. It also gave the **away side a few
+points too little**: at 45-60% the away side won 5-6 points more often than
+predicted.
 
-The cause is in the data. Measured in Elo points, the home advantage in Serie
-A was about **72 points** in 2005-15, but only **35 points** in 2015-26
-(27 since 2020-21). The model learns the home advantage from the previous 10
-seasons, so it keeps expecting more than there is. In the tuning seasons,
-where the home advantage was stable, a shorter training window made no
-difference, so the window was not changed after looking at the test seasons:
-doing so would have tuned the model on the very matches used to judge it.
-Handling this properly is a task for phase 4: models that give recent matches
-more weight than old ones.
+The cause of the first problem is in the data. Measured in Elo points, the
+home advantage in Serie A was about **72 points** in 2005-15, but only **35
+points** in 2015-26 (27 since 2020-21). The model learned the home advantage
+from the previous 10 seasons, all counting the same, so it kept expecting more
+than there was. In the tuning seasons, where the home advantage was stable, a
+shorter training window made no difference, so the window was not changed
+after looking at the test seasons: doing so would have tuned the model on the
+very matches used to judge it.
+
+### Phase 4: letting old matches fade
+
+Phase 4 addressed this the principled way: the model now fits its
+probabilities with **time-decay weights**, so that a training match counts
+half as much for every three years of age (the method, and how the half-life
+was chosen on the tuning seasons only, are in
+[ratings.md](ratings.md#how-old-matches-fade)). After the choice was made,
+the new model was compared with the old one on the test seasons, once:
+
+| Elo model | Log loss | RPS | Brier |
+|---|---|---|---|
+| before: 10 seasons, all counting the same | 0.9691 | 0.1947 | 0.5759 |
+| after: 15 seasons, half-life of 3 years | **0.9683** | **0.1944** | **0.5753** |
+
+- **A small but real gain.** Match by match, the new model's RPS is lower by
+  0.0003 ± 0.0001: three standard errors, so not luck. It does better in 8
+  of the 12 seasons, and is worse by more than 0.0001 only in 2026-27, a
+  season still in progress (150 matches). It closes only about 5% of the
+  remaining gap to the bookmakers, though.
+- **The home edge moves the right way, but not all the way.** Between two
+  equally rated teams, the old model gave the home side an edge (P(home win)
+  minus P(away win)) of 0.17 on average over the test seasons, the new one
+  0.15. The edge actually observed (share of home wins minus share of away
+  wins) was 0.11 on average, with large swings from one season to the next
+  (0.04 to 0.18). In the calibration table, the home wins forecast at 20-50%
+  are now 1-2 points from what happened instead of 2-3.
+- **Why not more?** The probabilities are refitted once per season, before it
+  starts, so they cannot follow a change during the season. And the half-life
+  was chosen on seasons with no drift to follow, so it is a cautious one.
+  Choosing a shorter one by looking at the test seasons would have been
+  cheating.
+- **The away side is still underrated.** At 40-60% the away side still wins
+  about 6 points more often than predicted, with or without decay. This is
+  not about the home advantage, then: the model seems to underrate strong
+  teams playing away. A question for the next models (phase 5 onwards), which
+  rate attack and defence separately.
 
 ## Tuning without cheating
 
 Choosing a model's settings is also a form of learning, so it must not use
 the test seasons. The seasons are split in two:
 
-- **2005-06 to 2014-15: tuning.** Settings are chosen here (`seriea tune-elo`).
+- **2005-06 to 2014-15: tuning.** Settings are chosen here (`seriea tune-elo`,
+  `seriea tune-recency`).
 - **2015-16 onwards: testing.** The chosen settings are evaluated here, once.
 
-How the Elo settings were chosen is described in [ratings.md](ratings.md).
+How the Elo settings and the half-life were chosen is described in
+[ratings.md](ratings.md).
 
 ## Adding a model
 

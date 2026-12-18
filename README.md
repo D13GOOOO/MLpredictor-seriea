@@ -9,9 +9,9 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 to 3 of 17 complete: the data foundation, historical xG, Elo
-> ratings and the evaluation framework. See the [roadmap](#roadmap) and the
-> [first results](#results-so-far).
+> **Status:** phases 1 to 4 of 17 complete: the data foundation, historical xG, Elo
+> ratings, the evaluation framework and time-decay weighting. See the
+> [roadmap](#roadmap) and the [first results](#results-so-far).
 
 ## Quick start
 
@@ -25,11 +25,12 @@ python -m venv .venv
 pip install --require-hashes -r requirements-dev.txt
 pip install --no-deps -e .
 
-seriea update    # download every Serie A season since 1993-94 (about a minute the first time)
-seriea info      # season-by-season overview of what was downloaded
-seriea ratings   # current Elo ratings of the teams
-seriea evaluate  # backtest the models on 2015-16 onwards and compare them with the bookmakers
-seriea tune-elo  # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
+seriea update        # download every Serie A season since 1993-94 (about a minute the first time)
+seriea info          # season-by-season overview of what was downloaded
+seriea ratings       # current Elo ratings of the teams
+seriea evaluate      # backtest the models on 2015-16 onwards and compare them with the bookmakers
+seriea tune-elo      # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
+seriea tune-recency  # search how fast old matches should fade, on the same seasons
 ```
 
 From Python or a notebook:
@@ -62,7 +63,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 
 | Phase | Content | Status |
 |---|---|---|
-| 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | Planned |
+| 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | ✅ Done |
 | 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | Planned |
 | 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1) and time decay, tuned on the tuning seasons | Planned |
 | 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two | Planned |
@@ -96,6 +97,7 @@ src/seriea/
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
 ├── forecasts.py      the shape of a forecast: home/draw/away probabilities
+├── recency.py        time-decay weights: recent matches count more
 ├── data/
 │   ├── http.py           the only way the project talks to the internet
 │   ├── storage.py        atomic file writes
@@ -111,7 +113,7 @@ src/seriea/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface
 │   ├── report.py         models side by side, on the same matches
-│   └── tuning.py         choosing the Elo settings on past seasons
+│   └── tuning.py         choosing the Elo settings and half-life on past seasons
 └── models/
     ├── baselines.py      1/3 each; historical frequencies
     ├── bookmakers.py     probabilities implied by the betting odds
@@ -135,13 +137,15 @@ The scores are ranked probability scores, where lower is better:
 | Model | RPS |
 |---|---|
 | Bookmakers (average odds, margin removed) | **0.1885** |
-| Elo model | 0.1947 |
+| Elo model | 0.1944 |
 | Historical home/draw/away frequencies | 0.2315 |
 | 1/3 each | 0.2357 |
 
 Elo gets most of the way from the naive baselines to the bookmakers, but the
-bookmakers remain clearly better in every season. The details, including a
-striking decline of the home advantage, are in
+bookmakers remain clearly better in every season. Since phase 4 the Elo model
+lets old matches fade (a match counts half as much every three years), which
+helps it follow a striking decline of the home advantage: a small but
+consistent gain, from 0.1947 to 0.1944. The details are in
 [docs/evaluation.md](docs/evaluation.md).
 
 ## Design principles
