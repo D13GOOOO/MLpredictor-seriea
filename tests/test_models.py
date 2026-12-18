@@ -200,6 +200,51 @@ def test_elo_model_learns_that_strength_and_home_matter() -> None:
     assert (weak_at_home["p_home"] < strong_at_home["p_home"].min()).all()
 
 
+def _home_win_chance_between_equals(model: EloModel, train: pd.DataFrame) -> float:
+    """Fit ``model`` and return its home-win probability for two equally rated teams."""
+    model.fit(model.add_features(train))
+    assert model.conversion is not None
+    return float(model.conversion.probabilities(np.array([0.0]))[0, 0])
+
+
+def test_elo_model_with_decay_follows_a_fading_home_advantage() -> None:
+    """When the home advantage disappears, a decaying model notices; an equal-weight one lags.
+
+    The made-up league has a large home advantage for six seasons and none in
+    the last two, like a sharper version of what happened in Serie A. Fitted
+    on all eight seasons, the model without decay still expects home sides to
+    win far more often than in the last two seasons; with a short half-life,
+    its expectation moves most of the way towards what happens now.
+    """
+    matches = synthetic_league(seasons=8, teams=8, seed=5, home_advantage=[0.6] * 6 + [0.0] * 2)
+    recent = matches[matches["season"].isin(["2016-17", "2017-18"])]
+    home_share_now = (recent["result"] == "H").mean()
+
+    equal = _home_win_chance_between_equals(EloModel(seasons=None), matches)
+    decayed = _home_win_chance_between_equals(
+        EloModel(seasons=None, half_life_days=120), matches
+    )
+
+    assert decayed < equal - 0.05
+    assert abs(decayed - home_share_now) < abs(equal - home_share_now) / 2
+
+
+def test_elo_model_with_a_very_long_half_life_is_the_plain_model() -> None:
+    """A half-life of centuries weighs every match the same: nothing changes."""
+    matches = synthetic_league(seasons=4, seed=6)
+
+    plain = _home_win_chance_between_equals(EloModel(), matches)
+    long_memory = _home_win_chance_between_equals(EloModel(half_life_days=100_000), matches)
+
+    assert long_memory == pytest.approx(plain, abs=1e-3)
+
+
+def test_elo_model_refuses_a_meaningless_half_life() -> None:
+    """A wrong setting is caught when the model is created, not halfway through a backtest."""
+    with pytest.raises(ValueError, match="half-life"):
+        EloModel(half_life_days=0)
+
+
 def test_elo_model_must_be_fitted_first() -> None:
     """Forecasting before learning the conversion is a programming error."""
     matches = synthetic_league(seasons=1)

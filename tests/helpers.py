@@ -21,7 +21,7 @@ downloading real files, the tests use:
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 from urllib.parse import quote
 
@@ -172,7 +172,11 @@ def understat_page(records: list[dict[str, Any]]) -> bytes:
 
 
 def synthetic_league(
-    first_year: int = 2010, seasons: int = 4, teams: int = 6, seed: int = 0
+    first_year: int = 2010,
+    seasons: int = 4,
+    teams: int = 6,
+    seed: int = 0,
+    home_advantage: float | Sequence[float] = 0.3,
 ) -> pd.DataFrame:
     """Build a made-up league in the format of the match table, for testing models.
 
@@ -188,20 +192,32 @@ def synthetic_league(
     implied by the same Poisson model, with a 5% margin added, so the
     "bookmakers" in this league know the truth.
 
+    ``home_advantage`` is the boost of the home side's average goals, on the
+    log scale (0.3 means about 35% more goals at home). A list gives one value
+    per season, to imitate a league whose home advantage changes over time,
+    as that of Serie A did.
+
     The same ``seed`` always gives the same league, so tests are repeatable.
     """
     rng = np.random.default_rng(seed)
     names = [f"Team {chr(ord('A') + number)}" for number in range(teams)]
     strengths = np.linspace(-0.5, 0.5, teams)
     goals = np.arange(11)  # 0 to 10 goals: more than enough for the probabilities
+    boosts = (
+        [float(home_advantage)] * seasons
+        if isinstance(home_advantage, int | float)
+        else [float(value) for value in home_advantage]
+    )
+    if len(boosts) != seasons:
+        raise ValueError(f"Need one home advantage per season: got {len(boosts)} for {seasons}")
 
     rows = []
-    for year in range(first_year, first_year + seasons):
+    for year, boost in zip(range(first_year, first_year + seasons), boosts, strict=True):
         label = f"{year}-{(year + 1) % 100:02d}"
         pairs = [(home, away) for home in range(teams) for away in range(teams) if home != away]
         rng.shuffle(pairs)
         for number, (home, away) in enumerate(pairs):
-            home_average = np.exp(0.3 + strengths[home] - strengths[away])
+            home_average = np.exp(boost + strengths[home] - strengths[away])
             away_average = np.exp(strengths[away] - strengths[home])
             home_goals, away_goals = int(rng.poisson(home_average)), int(rng.poisson(away_average))
 
