@@ -20,12 +20,13 @@ How the pieces fit in the backtest (see :mod:`seriea.evaluation.backtest`):
 * :meth:`EloModel.fit` learns the conversion on recent training seasons;
 * :meth:`EloModel.predict` applies it to the test matches.
 
-**Old matches fade.** Optionally, the conversion is fitted with time-decay
-weights (:mod:`seriea.recency`): a training match counts less the older it is,
-halving every ``half_life_days``. This matters because the conversion is also
-where the model learns the home advantage, which in Serie A has roughly halved
-since 2015. With equal weights, ten seasons of history drag the estimate back
-towards the old, larger value; with decay, the last couple of seasons dominate.
+**Old matches fade.** The conversion is fitted with time-decay weights
+(:mod:`seriea.recency`): a training match counts less the older it is,
+halving every ``half_life_days`` (three years by default). This matters
+because the conversion is also where the model learns the home advantage,
+which in Serie A has roughly halved since 2015. With equal weights, a decade
+of history drags the estimate back towards the old, larger value; with decay,
+recent seasons weigh more and the estimate follows the change, if slowly.
 """
 
 from __future__ import annotations
