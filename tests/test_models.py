@@ -87,6 +87,69 @@ def test_ordered_logit_fit_recovers_known_parameters() -> None:
     assert fitted.upper_cut == pytest.approx(truth.upper_cut, abs=0.05)
 
 
+def _simulated_matches(count: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Gaps and outcomes drawn from a known ordered logit, for the weighting tests."""
+    truth = OrderedLogit(slope=0.8, lower_cut=-0.6, upper_cut=0.3)
+    rng = np.random.default_rng(seed)
+    gap = rng.normal(size=count)
+    outcomes = np.array([rng.choice(3, p=row) for row in truth.probabilities(gap)])
+    return gap, outcomes
+
+
+def _parameters(model: OrderedLogit) -> list[float]:
+    """The three fitted numbers as a list, so two fits can be compared in one assertion."""
+    return [model.slope, model.lower_cut, model.upper_cut]
+
+
+def test_ordered_logit_equal_weights_change_nothing() -> None:
+    """Giving every match the same weight, whatever it is, is the same as no weights at all."""
+    gap, outcomes = _simulated_matches(500, seed=2)
+
+    unweighted = fit_ordered_logit(gap, outcomes)
+    weighted = fit_ordered_logit(gap, outcomes, weights=np.full(len(gap), 3.0))
+
+    assert _parameters(weighted) == pytest.approx(_parameters(unweighted), abs=1e-4)
+
+
+def test_ordered_logit_weight_two_counts_a_match_twice() -> None:
+    """A weight of 2 has the same effect as having the match twice in the data."""
+    gap, outcomes = _simulated_matches(400, seed=3)
+    weights = np.where(np.arange(len(gap)) < 100, 2.0, 1.0)  # the first 100 count double
+
+    weighted = fit_ordered_logit(gap, outcomes, weights=weights)
+    duplicated = fit_ordered_logit(
+        np.concatenate([gap, gap[:100]]), np.concatenate([outcomes, outcomes[:100]])
+    )
+
+    assert _parameters(weighted) == pytest.approx(_parameters(duplicated), abs=1e-4)
+
+
+def test_ordered_logit_weight_zero_ignores_a_match() -> None:
+    """A weight of 0 has the same effect as leaving the match out."""
+    gap, outcomes = _simulated_matches(400, seed=4)
+    weights = np.where(np.arange(len(gap)) < 150, 0.0, 1.0)  # the first 150 do not count
+
+    weighted = fit_ordered_logit(gap, outcomes, weights=weights)
+    dropped = fit_ordered_logit(gap[150:], outcomes[150:])
+
+    assert _parameters(weighted) == pytest.approx(_parameters(dropped), abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        np.array([1.0, 1.0]),  # one weight short
+        np.array([1.0, -1.0, 1.0]),  # negative
+        np.array([1.0, np.nan, 1.0]),  # missing
+        np.zeros(3),  # nothing left to learn from
+    ],
+)
+def test_ordered_logit_rejects_bad_weights(weights: np.ndarray) -> None:
+    """Weights must line up with the matches, be finite and non-negative, and not all zero."""
+    with pytest.raises(ValueError, match="weight"):
+        fit_ordered_logit(np.array([-1.0, 0.0, 1.0]), np.array([2, 1, 0]), weights=weights)
+
+
 def test_ordered_logit_rejects_bad_input() -> None:
     """No data, mismatched lengths or missing gaps cannot be fitted."""
     with pytest.raises(ValueError, match="non-zero"):
