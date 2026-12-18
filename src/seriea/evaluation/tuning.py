@@ -75,15 +75,17 @@ differences between ratings matter, so its value changes nothing."""
 
 
 RECENCY_GRID: Mapping[str, Sequence[float]] = {
-    "seasons": (5, 10, 15),
+    "seasons": (5, 10, 15, 20),
     "half_life_days": (90, 180, 365, 730, 1095, 1460, 2190, math.inf),
 }
-"""The values tried for the Elo model's options: 3 x 8 = 24 combinations.
+"""The values tried for the Elo model's options: 4 x 8 = 32 combinations.
 
 Half-lives run from three months to six years, plus infinity, which means no
-decay at all: the way the model was fitted before. The windows of 5, 10 and
-15 seasons bound how far back the model looks at all; with a short
-half-life, the oldest seasons of a long window hardly count anyway."""
+decay at all: the way the model was fitted before. The windows of 5 to 20
+seasons bound how far back the model looks at all; with a short half-life,
+the oldest seasons of a long window hardly count anyway. (A first search
+stopped at 15 seasons, which won: the range was widened so that the winner
+would not sit at its edge.)"""
 
 MODEL_OPTIONS: tuple[str, ...] = ("seasons", "half_life_days")
 """The options of :class:`~seriea.models.elo.EloModel` that a grid may vary,

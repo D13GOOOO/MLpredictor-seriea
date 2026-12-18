@@ -8,6 +8,7 @@ function is replaced by one returning the made-up league of
 import pytest
 
 from seriea import cli
+from seriea.evaluation.tuning import RECENCY_GRID
 from tests.helpers import synthetic_league
 
 
@@ -53,7 +54,8 @@ def test_tune_recency_ranks_half_lives(
     output = capsys.readouterr().out
     assert "half_life_days" in output
     assert "The current defaults rank" in output
-    assert "of 24." in output
+    combinations = len(RECENCY_GRID["seasons"]) * len(RECENCY_GRID["half_life_days"])
+    assert f"of {combinations}." in output
 
 
 def test_tune_elo_says_where_the_defaults_stand(

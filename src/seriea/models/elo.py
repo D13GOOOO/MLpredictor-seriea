@@ -58,13 +58,18 @@ class EloModel(Model):
         settings: The Elo settings used to compute the ratings; the tuned
             defaults of :class:`~seriea.ratings.elo.EloSettings` if omitted.
         seasons: How many of the most recent training seasons to fit the
-            conversion on (``None`` for all). Ten seasons give plenty of
-            matches while ignoring the first years of the data, when every
-            team had only just been given the same starting rating and the
-            ratings did not mean much yet.
+            conversion on (``None`` for all). A window keeps out the first
+            years of the data, when every team had only just been given the
+            same starting rating and the ratings did not mean much yet.
         half_life_days: After how many days a training match counts half as
             much as the latest one (see :mod:`seriea.recency`). ``None`` gives
             every match in the window the same weight.
+
+    The defaults, 15 seasons with a half-life of three years, won the search
+    of ``seriea tune-recency`` on the tuning seasons 2005-06 to 2014-15 (see
+    ``docs/ratings.md``). With them, a match from three seasons ago counts
+    half as much as one from last season, and one from the start of the
+    window about 3%.
 
     Raises:
         ValueError: If ``half_life_days`` is not a positive number.
@@ -75,8 +80,8 @@ class EloModel(Model):
     def __init__(
         self,
         settings: EloSettings | None = None,
-        seasons: int | None = 10,
-        half_life_days: float | None = None,
+        seasons: int | None = 15,
+        half_life_days: float | None = 1095,
     ) -> None:
         check_half_life(half_life_days)
         self.settings = settings or EloSettings()

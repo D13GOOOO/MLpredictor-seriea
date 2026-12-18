@@ -235,7 +235,7 @@ def test_elo_model_with_a_very_long_half_life_is_the_plain_model() -> None:
     """A half-life of centuries weighs every match the same: nothing changes."""
     matches = synthetic_league(seasons=4, seed=6)
 
-    plain = _home_edge_between_equals(EloModel(), matches)
+    plain = _home_edge_between_equals(EloModel(half_life_days=None), matches)
     long_memory = _home_edge_between_equals(EloModel(half_life_days=100_000), matches)
 
     assert long_memory == pytest.approx(plain, abs=1e-3)
