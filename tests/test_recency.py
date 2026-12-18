@@ -62,7 +62,7 @@ def test_half_life_must_be_positive(half_life: float) -> None:
 
 def test_missing_dates_are_refused() -> None:
     """A match without a date cannot be given a weight."""
-    dates = pd.Series(pd.to_datetime(["2020-06-30", None]))
+    dates = pd.Series([pd.Timestamp("2020-06-30"), pd.NaT])
 
     with pytest.raises(ValueError, match="date"):
         decay_weights(dates, REFERENCE, half_life_days=30)
