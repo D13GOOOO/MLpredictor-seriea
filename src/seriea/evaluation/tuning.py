@@ -3,10 +3,13 @@
 The Elo system has a few settings (see
 :class:`~seriea.ratings.elo.EloSettings`): how fast ratings react to a result,
 how much home advantage the updates assume, how much of a rating survives the
-summer. Standard values from the literature are a fine start, but the best
-values for Serie A are an empirical question, which this module answers by
-brute force. It tries every combination on a grid, backtests the Elo model
-with each one, and ranks them by the score of their forecasts.
+summer. The Elo *model* adds two options of its own (see
+:class:`~seriea.models.elo.EloModel`): how many past seasons it learns from,
+and how fast old matches fade (the half-life). Standard values from the
+literature are a fine start, but the best values for Serie A are an empirical
+question, which this module answers by brute force. It tries every
+combination on a grid, backtests the Elo model with each one, and ranks them
+by the score of their forecasts.
 
 **The catch, and how we avoid it.** Choosing settings is itself a form of
 learning. If we picked the settings that score best on the very seasons we
@@ -19,9 +22,14 @@ matches. So the seasons are split in two:
 * **test seasons** (2015-16 onwards), on which the chosen settings are then
   evaluated against the other models, and which played no part in the choice.
 
-The ``seriea tune-elo`` command runs the search; its winner became the
-default values of :class:`~seriea.ratings.elo.EloSettings`. The results are
-recorded in ``docs/ratings.md``.
+Two commands run the search, one grid each: ``seriea tune-elo`` for the
+rating settings (:data:`DEFAULT_GRID`), whose winner became the defaults of
+:class:`~seriea.ratings.elo.EloSettings`, and ``seriea tune-recency`` for the
+model options (:data:`RECENCY_GRID`), whose winner became the defaults of
+:class:`~seriea.models.elo.EloModel`. Searching the two grids one after the
+other, instead of all combinations at once, keeps the search fast; it is
+reasonable because the options only change how the model is fitted, not the
+ratings themselves. The results are recorded in ``docs/ratings.md``.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import logging
+import math
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
@@ -65,6 +74,42 @@ suggest the range was too narrow). The starting rating is not tuned: only
 differences between ratings matter, so its value changes nothing."""
 
 
+RECENCY_GRID: Mapping[str, Sequence[float]] = {
+    "seasons": (5, 10, 15),
+    "half_life_days": (90, 180, 365, 730, 1095, 1460, 2190, math.inf),
+}
+"""The values tried for the Elo model's options: 3 x 8 = 24 combinations.
+
+Half-lives run from three months to six years, plus infinity, which means no
+decay at all: the way the model was fitted before. The windows of 5, 10 and
+15 seasons bound how far back the model looks at all; with a short
+half-life, the oldest seasons of a long window hardly count anyway."""
+
+MODEL_OPTIONS: tuple[str, ...] = ("seasons", "half_life_days")
+"""The options of :class:`~seriea.models.elo.EloModel` that a grid may vary,
+besides the rating settings of :class:`~seriea.ratings.elo.EloSettings`."""
+
+_SCORES = ("rps", "log_loss")
+"""The columns of a tuning table that hold scores rather than settings."""
+
+
+def _build_model(chosen: Mapping[str, float]) -> EloModel:
+    """Create the Elo model for one combination of the grid.
+
+    Each name of ``chosen`` is either a rating setting or a model option; what
+    the combination does not mention keeps its default.
+    """
+    settings = {name: value for name, value in chosen.items() if name not in MODEL_OPTIONS}
+    defaults = EloModel()
+    return EloModel(
+        EloSettings(**settings),
+        # A number of seasons must be a whole number, even if the grid stores
+        # it alongside decimal settings.
+        seasons=int(chosen["seasons"]) if "seasons" in chosen else defaults.seasons,
+        half_life_days=chosen.get("half_life_days", defaults.half_life_days),
+    )
+
+
 def tune_elo(
     matches: pd.DataFrame,
     seasons: Sequence[Season],
@@ -76,8 +121,9 @@ def tune_elo(
         matches: The full match table, sorted by date.
         seasons: The seasons on which to score each combination.
         grid: For each setting to vary (a field name of
-            :class:`~seriea.ratings.elo.EloSettings`), the values to try.
-            Settings not mentioned keep their default.
+            :class:`~seriea.ratings.elo.EloSettings`, or one of
+            :data:`MODEL_OPTIONS`), the values to try. Settings not mentioned
+            keep their default. A half-life of ``math.inf`` means no decay.
 
     Returns:
         One row per combination, best first: the settings, then the average
@@ -87,7 +133,7 @@ def tune_elo(
     Raises:
         ValueError: If the grid names a setting that does not exist.
     """
-    known = {field.name for field in dataclasses.fields(EloSettings)}
+    known = {field.name for field in dataclasses.fields(EloSettings)} | set(MODEL_OPTIONS)
     unknown = sorted(set(grid) - known)
     if unknown:
         raise ValueError(f"Unknown Elo settings: {unknown}; known: {sorted(known)}")
@@ -97,7 +143,7 @@ def tune_elo(
     rows = []
     for number, values in enumerate(combinations, start=1):
         chosen = dict(zip(names, values, strict=True))
-        forecast = walk_forward(matches, EloModel(EloSettings(**chosen)), seasons)
+        forecast = walk_forward(matches, _build_model(chosen), seasons)
         averages = score_forecast(forecast, matches["result"]).mean()
         rows.append({**chosen, "rps": averages["rps"], "log_loss": averages["log_loss"]})
         log.debug("%d/%d %s: rps %.5f", number, len(combinations), chosen, averages["rps"])
@@ -105,3 +151,37 @@ def tune_elo(
     table = pd.DataFrame(rows).sort_values(["rps", "log_loss"], ignore_index=True)
     table.index = pd.RangeIndex(1, len(table) + 1, name="rank")
     return table
+
+
+def current_defaults() -> dict[str, float | None]:
+    """The value of every tunable setting and option in a default :class:`EloModel`."""
+    model = EloModel()
+    values: dict[str, float | None] = dict(dataclasses.asdict(model.settings))
+    values["seasons"] = model.seasons
+    values["half_life_days"] = model.half_life_days
+    return values
+
+
+def rank_of_defaults(
+    table: pd.DataFrame, defaults: Mapping[str, float | None] | None = None
+) -> int | None:
+    """Find where the settings in use rank in a table made by :func:`tune_elo`.
+
+    Args:
+        table: The ranked combinations.
+        defaults: The value of each setting in use; those of a default
+            :class:`EloModel` (:func:`current_defaults`) if omitted.
+
+    Returns:
+        The rank of the row whose every setting matches ``defaults``, or
+        ``None`` if the grid did not contain that combination.
+    """
+    defaults = current_defaults() if defaults is None else defaults
+    matching = pd.Series(True, index=table.index)
+    for column in (column for column in table.columns if column not in _SCORES):
+        value = defaults.get(column)
+        # The model writes "no decay" as None, the grid as an infinite half-life.
+        if column == "half_life_days" and value is None:
+            value = math.inf
+        matching &= table[column] == value
+    return int(table.index[matching][0]) if matching.any() else None

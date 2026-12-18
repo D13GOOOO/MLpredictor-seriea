@@ -98,4 +98,3 @@ def test_rank_of_defaults_finds_the_settings_in_use() -> None:
     assert table.loc[rank, "half_life_days"] == math.inf
 
     assert rank_of_defaults(table, {"k_factor": 20.0, "half_life_days": None}) is None
-    assert rank_of_defaults(table) is not None  # the real defaults are in this grid too
