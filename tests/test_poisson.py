@@ -15,7 +15,7 @@ import pytest
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.metrics import score_forecast
 from seriea.models.baselines import UniformModel
-from seriea.models.poisson import GOAL_COLUMNS, PoissonModel, fit_poisson
+from seriea.models.poisson import GOAL_COLUMNS, PoissonModel, fit_poisson, over_forecast
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -245,3 +245,16 @@ def test_poisson_model_refuses_meaningless_settings() -> None:
         PoissonModel(ridge=0)
     with pytest.raises(ValueError, match="window"):
         PoissonModel(window_days=0)
+
+
+def test_over_forecast_follows_the_expected_goals() -> None:
+    """The chance of more than 2.5 goals grows with the goals expected; none without them."""
+    table = pd.DataFrame(
+        {"home_goals_expected": [1.0, 2.0, np.nan], "away_goals_expected": [1.0, 1.5, np.nan]}
+    )
+
+    over = over_forecast(table)
+
+    assert over.iloc[0] == pytest.approx(1 - 5 * np.exp(-2), abs=1e-6)  # 2 goals expected in all
+    assert over.iloc[1] > over.iloc[0]
+    assert np.isnan(over.iloc[2])

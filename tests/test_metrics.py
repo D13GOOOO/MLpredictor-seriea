@@ -17,6 +17,7 @@ from seriea.evaluation.metrics import (
     outcome_matrix,
     paired_difference,
     ranked_probability_score,
+    score_binary_forecast,
     score_forecast,
 )
 from seriea.forecasts import make_forecast
@@ -88,3 +89,19 @@ def test_paired_difference() -> None:
     difference, error = paired_difference(model, reference)
     assert difference == pytest.approx(0.05)
     assert error == pytest.approx(np.std([-0.1, 0.0, 0.1, 0.2], ddof=1) / 2)
+
+
+def test_score_binary_forecast() -> None:
+    """Yes/no forecasts (such as "more than 2.5 goals") get a log loss and a Brier score.
+
+    80% for something that happened costs -log(0.8) and (1 - 0.8)^2; 50% for
+    something that did not costs -log(0.5) and 0.5^2. No forecast, no score.
+    """
+    probability = pd.Series([0.8, 0.5, np.nan])
+    happened = pd.Series([True, False, True])
+
+    scores = score_binary_forecast(probability, happened)
+
+    assert scores["log_loss"].tolist()[:2] == pytest.approx([-math.log(0.8), -math.log(0.5)])
+    assert scores["brier"].tolist()[:2] == pytest.approx([0.04, 0.25])
+    assert scores.iloc[2].isna().all()
