@@ -1,42 +1,72 @@
-Serie A Predictor - Proprietary License
+Serie A Predictor - Proprietary Portfolio License
 
 Copyright (c) 2026 Diego Guerini. All rights reserved.
 
-1. Ownership
+1. Ownership and purpose
 
-   This software, including its source code, tests, documentation and any
-   other file in this repository (together, the "Software"), is the exclusive
-   property of the copyright holder named above. It is protected by copyright
-   law and international treaties.
+   This software, including its source code, tests, documentation, diagrams
+   and any other file in this repository (together, the "Software"), is the
+   exclusive property of the copyright holder named above. It is protected by
+   copyright law and international treaties.
 
-2. No permission is granted
+   The Software is a personal portfolio project. It is made publicly visible
+   so that its design and quality can be seen and assessed, not so that it
+   can be reused. It is not open source.
 
-   Publishing the Software, for example in a public repository, does not make
-   it free to use. Unless the copyright holder has given you written
-   permission first, you may NOT:
+2. What you may do: try and evaluate the Software
 
-   a) copy the Software, in whole or in part;
-   b) modify it, translate it, or create derivative works based on it;
-   c) distribute, publish, sublicense, rent, lend or sell it, or otherwise
-      make it available to anyone else;
-   d) use it, in whole or in part, in another product or service, whether
-      commercial or not.
+   The copyright holder grants you a personal, non-exclusive,
+   non-transferable, revocable and free licence to:
 
-3. Viewing
+   a) read the source code and the documentation;
+   b) download the Software and install and run it, unmodified, on your own
+      devices, making only the copies strictly needed for that;
 
-   If the Software is hosted on a public platform, you may view it there only
-   to the extent that the platform's own terms of service require. Those terms
-   give you no other right described in section 2.
+   for the sole purpose of trying out and evaluating the Software, for
+   example to see how it works or to assess the work of its author. This
+   licence is non-commercial: it does not cover any use in exchange for
+   payment or for the benefit of a business, product or service.
 
-4. Third-party components
+3. What you may not do
+
+   Unless the copyright holder has given you written permission first, you
+   may NOT:
+
+   a) copy the Software or any part of it (code, documentation, diagrams)
+      into any other work, beyond what section 2 allows;
+   b) modify, translate or adapt the Software, or create derivative works
+      based on it, in whole or in part;
+   c) distribute, publish, sublicense, rent, lend or sell the Software, or
+      otherwise make it available to anyone else, in its original or in a
+      modified form;
+   d) use the Software, in whole or in part, in another product or service,
+      whether commercial or not;
+   e) use the Software, or the forecasts it produces, for any commercial
+      purpose;
+   f) remove or alter this licence or any copyright notice.
+
+4. Hosting platforms
+
+   If the Software is hosted on a public platform, that platform's terms of
+   service may give its users certain rights, such as viewing the repository
+   or creating a copy of it on the platform. Those rights apply only to the
+   extent the terms require, and give no other right described in section 3.
+
+5. End of the licence
+
+   The licence of section 2 ends automatically if you break any of these
+   terms, and the copyright holder may withdraw it at any time. When it ends,
+   you must stop using the Software and delete every copy you made of it.
+
+6. Third-party components
 
    The Software relies on third-party libraries (such as numpy, pandas,
-   pyarrow and requests). They are not part of the Software and remain under
-   their own licenses. Data downloaded from external sources (such as
-   football-data.co.uk and the Internet Archive) is subject to the terms of
-   those sources and is not covered by this license.
+   scipy, pyarrow and requests). They are not part of the Software and
+   remain under their own licences. Data downloaded from external sources
+   (such as football-data.co.uk and the Internet Archive) is subject to the
+   terms of those sources and is not covered by this licence.
 
-5. No warranty
+7. No warranty, and no betting advice
 
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -44,7 +74,10 @@ Copyright (c) 2026 Diego Guerini. All rights reserved.
    COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
 
-6. Permissions
+   The forecasts the Software produces are for educational and research
+   purposes only and are not betting advice.
 
-   To ask for permission to use the Software, contact the copyright holder
+8. Permissions
+
+   To ask for any permission not granted here, contact the copyright holder
    through the profile of the account that hosts this repository.
