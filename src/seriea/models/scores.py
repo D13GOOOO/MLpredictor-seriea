@@ -66,11 +66,12 @@ def score_probabilities(
 
     goals = np.arange(max_goals + 1)
     # One row per match, one column per number of goals: P(side scores k).
-    home = poisson.pmf(goals[None, :], home_mean[:, None])
-    away = poisson.pmf(goals[None, :], away_mean[:, None])
+    home = np.asarray(poisson.pmf(goals[None, :], home_mean[:, None]), dtype=float)
+    away = np.asarray(poisson.pmf(goals[None, :], away_mean[:, None]), dtype=float)
     # The outer product of the two rows gives each match's score table.
-    scores = home[:, :, None] * away[:, None, :]
-    return scores / scores.sum(axis=(1, 2), keepdims=True)
+    scores: np.ndarray = home[:, :, None] * away[:, None, :]
+    normalised: np.ndarray = scores / scores.sum(axis=(1, 2), keepdims=True)
+    return normalised
 
 
 def result_probabilities(scores: np.ndarray) -> np.ndarray:
