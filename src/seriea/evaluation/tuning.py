@@ -22,14 +22,20 @@ matches. So the seasons are split in two:
 * **test seasons** (2015-16 onwards), on which the chosen settings are then
   evaluated against the other models, and which played no part in the choice.
 
-Two commands run the search, one grid each: ``seriea tune-elo`` for the
-rating settings (:data:`DEFAULT_GRID`), whose winner became the defaults of
-:class:`~seriea.ratings.elo.EloSettings`, and ``seriea tune-recency`` for the
-model options (:data:`RECENCY_GRID`), whose winner became the defaults of
-:class:`~seriea.models.elo.EloModel`. Searching the two grids one after the
-other, instead of all combinations at once, keeps the search fast; it is
-reasonable because the options only change how the model is fitted, not the
-ratings themselves. The results are recorded in ``docs/ratings.md``.
+Three commands run the search, one grid each, all on the same engine
+(:func:`grid_search`):
+
+* ``seriea tune-elo`` for the rating settings (:data:`DEFAULT_GRID`), whose
+  winner became the defaults of :class:`~seriea.ratings.elo.EloSettings`;
+* ``seriea tune-recency`` for the Elo model's options (:data:`RECENCY_GRID`),
+  whose winner became the defaults of :class:`~seriea.models.elo.EloModel`.
+  Searching these two grids one after the other, instead of all combinations
+  at once, keeps the search fast; it is reasonable because the options only
+  change how the model is fitted, not the ratings themselves;
+* ``seriea tune-poisson`` for the Poisson model (:data:`POISSON_GRID`), whose
+  winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`.
+
+The results are recorded in ``docs/ratings.md`` and ``docs/goals.md``.
 """
 
 from __future__ import annotations
@@ -38,13 +44,14 @@ import dataclasses
 import itertools
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import pandas as pd
 
-from seriea.evaluation.backtest import walk_forward
+from seriea.evaluation.backtest import Model, walk_forward
 from seriea.evaluation.metrics import score_forecast
 from seriea.models.elo import EloModel
+from seriea.models.poisson import PoissonModel
 from seriea.ratings.elo import EloSettings
 from seriea.seasons import Season
 
@@ -86,6 +93,16 @@ seasons bound how far back the model looks at all; with a short half-life,
 the oldest seasons of a long window hardly count anyway. (A first search
 stopped at 15 seasons, which won: the range was widened so that the winner
 would not sit at its edge.)"""
+
+POISSON_GRID: Mapping[str, Sequence[float]] = {
+    "window_days": (365, 548, 730, 1095),
+    "ridge": (1, 3, 10, 30),
+}
+"""The values tried for the Poisson model: 4 x 4 = 16 combinations.
+
+Windows of one to three years (548 days is a year and a half); ridges from
+a light pull, worth about one goal of evidence, to a strong one worth
+thirty."""
 
 MODEL_OPTIONS: tuple[str, ...] = ("seasons", "half_life_days")
 """The options of :class:`~seriea.models.elo.EloModel` that a grid may vary,
@@ -136,16 +153,77 @@ def tune_elo(
         ValueError: If the grid names a setting that does not exist.
     """
     known = {field.name for field in dataclasses.fields(EloSettings)} | set(MODEL_OPTIONS)
+    _check_grid(grid, known, "Elo")
+    return grid_search(matches, seasons, grid, _build_model)
+
+
+def tune_poisson(
+    matches: pd.DataFrame,
+    seasons: Sequence[Season],
+    grid: Mapping[str, Sequence[float]] = POISSON_GRID,
+) -> pd.DataFrame:
+    """Backtest the Poisson model with every combination of settings in ``grid``.
+
+    The same as :func:`tune_elo`, for the settings of
+    :class:`~seriea.models.poisson.PoissonModel`: ``window_days`` and ``ridge``.
+
+    Raises:
+        ValueError: If the grid names a setting that does not exist.
+    """
+    _check_grid(grid, {"window_days", "ridge"}, "Poisson")
+
+    def build(chosen: Mapping[str, float]) -> Model:
+        defaults = PoissonModel()
+        return PoissonModel(
+            # A window is a whole number of days, even if the grid stores it
+            # alongside decimal settings.
+            window_days=int(chosen.get("window_days", defaults.window_days)),
+            ridge=chosen.get("ridge", defaults.ridge),
+        )
+
+    return grid_search(matches, seasons, grid, build)
+
+
+def _check_grid(grid: Mapping[str, Sequence[float]], known: set[str], model: str) -> None:
+    """Refuse a grid that names settings the model does not have.
+
+    Raises:
+        ValueError: Listing the unknown settings and the known ones.
+    """
     unknown = sorted(set(grid) - known)
     if unknown:
-        raise ValueError(f"Unknown Elo settings: {unknown}; known: {sorted(known)}")
+        raise ValueError(f"Unknown {model} settings: {unknown}; known: {sorted(known)}")
 
+
+def grid_search(
+    matches: pd.DataFrame,
+    seasons: Sequence[Season],
+    grid: Mapping[str, Sequence[float]],
+    build: Callable[[Mapping[str, float]], Model],
+) -> pd.DataFrame:
+    """Backtest one model per combination of the grid and rank them by their scores.
+
+    This is the engine shared by every ``tune_*`` function: they only differ
+    in how a model is built from a combination of settings.
+
+    Args:
+        matches: The full match table, sorted by date.
+        seasons: The seasons on which to score each combination.
+        grid: For each setting, the values to try.
+        build: Creates the model for one combination, given as a mapping from
+            setting name to value.
+
+    Returns:
+        One row per combination, best first: the settings, then the average
+        ``rps`` and ``log_loss`` of the forecasts over ``seasons``. The rows are
+        numbered from 1 (the ``rank`` index).
+    """
     names = list(grid)
     combinations = list(itertools.product(*grid.values()))
     rows = []
     for number, values in enumerate(combinations, start=1):
         chosen = dict(zip(names, values, strict=True))
-        forecast = walk_forward(matches, _build_model(chosen), seasons)
+        forecast = walk_forward(matches, build(chosen), seasons)
         averages = score_forecast(forecast, matches["result"]).mean()
         rows.append({**chosen, "rps": averages["rps"], "log_loss": averages["log_loss"]})
         log.debug("%d/%d %s: rps %.5f", number, len(combinations), chosen, averages["rps"])
@@ -155,7 +233,13 @@ def tune_elo(
     return table
 
 
-def current_defaults() -> dict[str, float | None]:
+def poisson_defaults() -> dict[str, float | None]:
+    """The value of every tunable setting in a default :class:`PoissonModel`."""
+    model = PoissonModel()
+    return {"window_days": model.window_days, "ridge": model.ridge}
+
+
+def elo_defaults() -> dict[str, float | None]:
     """The value of every tunable setting and option in a default :class:`EloModel`."""
     model = EloModel()
     values: dict[str, float | None] = dict(dataclasses.asdict(model.settings))
@@ -164,21 +248,18 @@ def current_defaults() -> dict[str, float | None]:
     return values
 
 
-def rank_of_defaults(
-    table: pd.DataFrame, defaults: Mapping[str, float | None] | None = None
-) -> int | None:
+def rank_of_defaults(table: pd.DataFrame, defaults: Mapping[str, float | None]) -> int | None:
     """Find where the settings in use rank in a table made by :func:`tune_elo`.
 
     Args:
         table: The ranked combinations.
-        defaults: The value of each setting in use; those of a default
-            :class:`EloModel` (:func:`current_defaults`) if omitted.
+        defaults: The value of each setting in use, such as
+            :func:`elo_defaults` or :func:`poisson_defaults`.
 
     Returns:
         The rank of the row whose every setting matches ``defaults``, or
         ``None`` if the grid did not contain that combination.
     """
-    defaults = current_defaults() if defaults is None else defaults
     matching = pd.Series(True, index=table.index)
     for column in (column for column in table.columns if column not in _SCORES):
         value = defaults.get(column)
