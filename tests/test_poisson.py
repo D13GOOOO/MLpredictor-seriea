@@ -46,8 +46,12 @@ def _simulated_matches(rounds: int, seed: int) -> pd.DataFrame:
 
 
 def test_fit_recovers_the_true_expected_goals() -> None:
-    """With plenty of matches, the fitted model expects (nearly) the true number of goals."""
-    strengths = fit_poisson(_simulated_matches(rounds=400, seed=1), ridge=0.01)
+    """With plenty of matches, the fitted model expects (nearly) the true number of goals.
+
+    18,000 simulated matches keep the sampling error of every pairing's
+    expected goals at about 2%, well inside the 5% tolerance.
+    """
+    strengths = fit_poisson(_simulated_matches(rounds=1500, seed=1), ridge=0.01)
 
     for home, away in itertools.permutations(TEAMS, 2):
         fitted = strengths.expected_goals([home], [away])
@@ -93,17 +97,13 @@ def test_more_matches_mean_less_pull_towards_the_prior() -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"home_goals": -1}, "goals"),
-        ({"away_team": None}, "team"),
-    ],
+    ("column", "value", "message"),
+    [("home_goals", -1, "goals"), ("away_team", None, "team")],
 )
-def test_fit_rejects_bad_matches(change: dict[str, object], message: str) -> None:
+def test_fit_rejects_bad_matches(column: str, value: int | None, message: str) -> None:
     """Negative goals or a missing team name cannot be fitted."""
-    matches = _simulated_matches(rounds=1, seed=5)
-    for column, value in change.items():
-        matches.loc[0, column] = value
+    matches = _simulated_matches(rounds=1, seed=5).astype(object)
+    matches.at[0, column] = value
     with pytest.raises(ValueError, match=message):
         fit_poisson(matches)
 
