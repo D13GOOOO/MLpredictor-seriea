@@ -12,7 +12,13 @@ import pytest
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.metrics import score_forecast
 from seriea.models.baselines import FrequencyModel, UniformModel
-from seriea.models.bookmakers import BookmakerModel, implied_probabilities, margin, odds_columns
+from seriea.models.bookmakers import (
+    BookmakerModel,
+    implied_over_probability,
+    implied_probabilities,
+    margin,
+    odds_columns,
+)
 from seriea.models.elo import EloModel
 from seriea.models.ordered_logit import OrderedLogit, fit_ordered_logit
 from seriea.ratings.elo import compute_elo
@@ -43,6 +49,24 @@ def test_bookmaker_model_and_unknown_odds() -> None:
     assert odds_columns("pinnacle_close")[0] == "odds_pinnacle_close_home"
     with pytest.raises(ValueError, match="Unknown odds"):
         BookmakerModel("nonexistent")
+
+
+def test_implied_over_probability_removes_the_margin() -> None:
+    """Over/under odds of 1.80 and 2.10 mean 53.8% for more than 2.5 goals, once the margin is gone.
+
+    1/1.80 + 1/2.10 = 1.032: a 3.2% margin, spread over both sides.
+    Missing odds give no probability, and unknown odds are refused.
+    """
+    matches = pd.DataFrame(
+        {"odds_avg_over_2_5": [1.80, np.nan], "odds_avg_under_2_5": [2.10, 1.90]}
+    )
+
+    over = implied_over_probability(matches, "avg")
+
+    assert over.iloc[0] == pytest.approx((1 / 1.80) / (1 / 1.80 + 1 / 2.10))
+    assert np.isnan(over.iloc[1])
+    with pytest.raises(ValueError, match="over/under odds"):
+        implied_over_probability(matches, "pinnacle")
 
 
 # --- Baselines -----------------------------------------------------------------

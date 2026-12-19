@@ -1,0 +1,435 @@
+"""The Poisson goals model: an attack and a defence strength for every team.
+
+**The idea.** Elo summarises a team in one number. This model uses two: how
+good the team is at scoring (*attack*) and at not conceding (*defence*). The
+number of goals each side scores follows a Poisson distribution (see
+:mod:`seriea.models.scores`) whose average depends on the attack of the side
+and the defence of its opponent::
+
+    log(home goals expected) = intercept + home_advantage + attack[home] - defence[away]
+    log(away goals expected) = intercept                  + attack[away] - defence[home]
+
+The *intercept* sets the general level of scoring in the league, the *home
+advantage* how much more the home side scores. A team with attack 0 and
+defence 0 is exactly average; an attack of +0.2 means about 22% more goals
+than average (``exp(0.2) = 1.22``), a defence of +0.2 about 18% fewer conceded
+(``exp(-0.2) = 0.82``). Working on the logarithm keeps every average positive
+and turns the strengths into simple additions. This is the model of Maher
+(1982), a *Poisson generalised linear model* in statistical terms, and the
+starting point of most football models since.
+
+Because it predicts goals, the model forecasts *scores*, not only results:
+the chance of a 2-1, of a clean sheet, of more than 2.5 goals.
+
+**Fitting.** The strengths are chosen to make the goals actually scored in
+past matches as likely as possible (*maximum likelihood*), with one addition:
+a *ridge penalty* that pulls each strength towards a starting guess, its
+*prior* (0, an average team, unless said otherwise). In Bayesian terms it is a
+normal prior on every strength, and it does three jobs:
+
+* it makes the strengths well defined (without it, adding the same number to
+  every attack and to the intercept would change nothing);
+* it keeps a team with few matches from getting extreme strengths from a few
+  lucky or unlucky results;
+* it gives promoted teams a sensible start: their prior is the strength of
+  the teams they replace, and their own matches take over as they are played.
+
+The pull is fixed in size, so it matters a lot for a team with three matches
+and hardly at all for one with seventy: exactly how a prior should behave.
+
+**Keeping up with the season.** Strengths change during a season (injuries,
+new coaches, form), and a model fitted once in August would miss all of it.
+So :class:`PoissonModel` refits the strengths **every week**, on the matches
+of the previous ``window_days`` days played before that week began, and
+uses them to forecast the matches of the week. In the backtest this happens in
+:meth:`PoissonModel.add_features`, under the usual rule: what is attached to
+a match depends only on matches played before it. (Results from earlier in the
+same week, say a Wednesday match before a Sunday one, wait for the next
+week's refit. A daily refit would catch them, at several times the cost.)
+
+**Promoted teams.** A team that was not in the league last season starts with
+the average strength of the teams that went down, the same rule the Elo
+ratings use (:mod:`seriea.ratings.elo`): the clubs moving between Serie A and
+Serie B tend to be of similar strength. That average comes from the last fit
+of the previous season, so it uses no match of the new one.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize
+
+from seriea.evaluation.backtest import Model
+from seriea.forecasts import make_forecast
+from seriea.models.scores import over_probability, result_probabilities, score_probabilities
+
+GOAL_COLUMNS: list[str] = ["home_goals_expected", "away_goals_expected"]
+"""The columns that :meth:`PoissonModel.add_features` adds to the match table:
+the goals each side was expected to score, as known before kick-off."""
+
+
+@dataclass(frozen=True)
+class TeamStrengths:
+    """A fitted Poisson model: the strengths of every team, and the league's constants.
+
+    Attributes:
+        attack: Each team's attack strength (higher scores more).
+        defence: Each team's defence strength (higher concedes less).
+        home_advantage: How much more the home side scores, on the log scale.
+        intercept: The log of the goals an average team scores away from home
+            against an average team.
+    """
+
+    attack: Mapping[str, float]
+    defence: Mapping[str, float]
+    home_advantage: float
+    intercept: float
+
+    def expected_goals(
+        self, home_teams: Sequence[str], away_teams: Sequence[str]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return the goals each side is expected to score, one value per match.
+
+        Raises:
+            KeyError: If a team has no strength in this model.
+        """
+        home_attack = np.array([self.attack[team] for team in home_teams], dtype=float)
+        home_defence = np.array([self.defence[team] for team in home_teams], dtype=float)
+        away_attack = np.array([self.attack[team] for team in away_teams], dtype=float)
+        away_defence = np.array([self.defence[team] for team in away_teams], dtype=float)
+        home = np.exp(self.intercept + self.home_advantage + home_attack - away_defence)
+        away = np.exp(self.intercept + away_attack - home_defence)
+        return home, away
+
+
+def _match_arrays(matches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Take the teams and goals out of the table as plain arrays, refusing unusable values.
+
+    The model is refitted about 1,700 times in a backtest, so the fit works
+    on numpy arrays, which are much faster to handle than table columns.
+
+    Returns:
+        The home teams, the away teams (as arrays of names), the home goals
+        and the away goals (as arrays of numbers).
+
+    Raises:
+        ValueError: If a team name is missing or a goal count is impossible.
+    """
+    home_teams = matches["home_team"].to_numpy(dtype=object)
+    away_teams = matches["away_team"].to_numpy(dtype=object)
+    if pd.isna(home_teams).any() or pd.isna(away_teams).any():
+        raise ValueError("Every match needs a home and an away team")
+    home_goals = matches["home_goals"].to_numpy(dtype=float)
+    away_goals = matches["away_goals"].to_numpy(dtype=float)
+    goals = np.concatenate([home_goals, away_goals])
+    if not np.isfinite(goals).all() or (goals < 0).any():
+        raise ValueError("The goals of every match must be known and zero or more")
+    return home_teams, away_teams, home_goals, away_goals
+
+
+def fit_poisson(
+    matches: pd.DataFrame,
+    teams: Iterable[str] | None = None,
+    ridge: float = 1.0,
+    prior: Mapping[str, tuple[float, float]] | None = None,
+    start: TeamStrengths | None = None,
+) -> TeamStrengths:
+    """Fit attack and defence strengths on past matches.
+
+    Args:
+        matches: The matches to learn from, with the columns ``home_team``,
+            ``away_team``, ``home_goals`` and ``away_goals``.
+        teams: Extra teams to rate besides those in ``matches``, such as
+            promoted teams that have not played yet. A team without matches
+            gets exactly its prior.
+        ridge: How hard strengths are pulled towards their prior. It is the
+            precision of the normal prior: a ridge of 10 counts about as much
+            as the evidence of ten goals' worth of matches.
+        prior: For some teams, the (attack, defence) to pull towards instead
+            of 0 (an average team). Used for promoted teams.
+        start: An earlier fit to start the search from, such as last week's.
+            It only makes the search faster: the answer is the same. Teams
+            it does not know start from their prior.
+
+    Returns:
+        The fitted strengths.
+
+    Raises:
+        ValueError: If ``ridge`` is not positive or the matches are unusable.
+        RuntimeError: If the optimiser fails, which on valid data would point
+            to a bug.
+    """
+    if not ridge > 0:
+        raise ValueError(f"The ridge must be a positive number, not {ridge}")
+    home_teams, away_teams, home_goals, away_goals = _match_arrays(matches)
+    prior = prior or {}
+
+    # Number the teams 0, 1, 2... in alphabetical order, so that their
+    # strengths can live in arrays; a binary search in the sorted names then
+    # turns every team of every match into its number.
+    names = sorted(
+        set(np.unique(home_teams)) | set(np.unique(away_teams)) | set(teams or ()) | set(prior)
+    )
+    sorted_names = np.array(names, dtype=object)
+    home_index = np.searchsorted(sorted_names, home_teams)
+    away_index = np.searchsorted(sorted_names, away_teams)
+    prior_attack = np.array([prior.get(name, (0.0, 0.0))[0] for name in names])
+    prior_defence = np.array([prior.get(name, (0.0, 0.0))[1] for name in names])
+    count = len(names)
+
+    def objective(parameters: np.ndarray) -> tuple[float, np.ndarray]:
+        """Minus the log-likelihood plus the ridge penalty, and its gradient.
+
+        The parameters are, in order: the intercept, the home advantage, the
+        attack of every team, the defence of every team. Terms of the
+        log-likelihood that do not depend on them (the log k! of the Poisson
+        formula) are left out, since they do not move the optimum.
+        """
+        intercept, home_advantage = parameters[0], parameters[1]
+        attack, defence = parameters[2 : 2 + count], parameters[2 + count :]
+        home_log_mean = intercept + home_advantage + attack[home_index] - defence[away_index]
+        away_log_mean = intercept + attack[away_index] - defence[home_index]
+        home_mean, away_mean = np.exp(home_log_mean), np.exp(away_log_mean)
+
+        attack_gap, defence_gap = attack - prior_attack, defence - prior_defence
+        value = (
+            np.sum(home_mean - home_goals * home_log_mean)
+            + np.sum(away_mean - away_goals * away_log_mean)
+            + 0.5 * ridge * (np.sum(attack_gap**2) + np.sum(defence_gap**2))
+        )
+
+        # Derivative of each match's term with respect to its log-mean: the
+        # expected minus the actual goals. np.bincount adds these up team by team.
+        home_residual, away_residual = home_mean - home_goals, away_mean - away_goals
+        gradient = np.concatenate(
+            [
+                [home_residual.sum() + away_residual.sum(), home_residual.sum()],
+                np.bincount(home_index, home_residual, count)
+                + np.bincount(away_index, away_residual, count)
+                + ridge * attack_gap,
+                -np.bincount(away_index, home_residual, count)
+                - np.bincount(home_index, away_residual, count)
+                + ridge * defence_gap,
+            ]
+        )
+        return float(value), gradient
+
+    result = minimize(
+        objective,
+        _starting_point(start, names, home_goals, away_goals, prior_attack, prior_defence),
+        jac=True,
+        method="L-BFGS-B",
+    )
+    if not np.isfinite(result.x).all():
+        raise RuntimeError(f"Poisson fit failed: {result.message}")
+
+    fitted = result.x
+    return TeamStrengths(
+        attack=dict(zip(names, fitted[2 : 2 + count].tolist(), strict=True)),
+        defence=dict(zip(names, fitted[2 + count :].tolist(), strict=True)),
+        home_advantage=float(fitted[1]),
+        intercept=float(fitted[0]),
+    )
+
+
+def _starting_point(
+    start: TeamStrengths | None,
+    names: list[str],
+    home_goals: np.ndarray,
+    away_goals: np.ndarray,
+    prior_attack: np.ndarray,
+    prior_defence: np.ndarray,
+) -> np.ndarray:
+    """Where the search for the strengths begins, in the optimiser's order of parameters.
+
+    From an earlier fit if there is one (teams it does not know start at
+    their prior); otherwise from an average league: the observed scoring
+    level, no home advantage, every team at its prior.
+    """
+    if start is not None:
+        attack = [
+            start.attack.get(name, prior) for name, prior in zip(names, prior_attack, strict=True)
+        ]
+        defence = [
+            start.defence.get(name, prior) for name, prior in zip(names, prior_defence, strict=True)
+        ]
+        return np.concatenate([[start.intercept, start.home_advantage], attack, defence])
+    average_goals = max(float(np.mean(np.concatenate([home_goals, away_goals]))), 0.1)
+    return np.concatenate([[np.log(average_goals), 0.0], prior_attack, prior_defence])
+
+
+class PoissonModel(Model):
+    """Forecasts matches from attack and defence strengths refitted every week.
+
+    Args:
+        window_days: How far back, in days, the matches used for each weekly
+            fit go. A longer window gives steadier strengths, a shorter one
+            follows changes faster.
+        ridge: How hard strengths are pulled towards their prior (see
+            :func:`fit_poisson`).
+
+    The defaults, a two-year window and a ridge of 10, won the search of
+    ``seriea tune-poisson`` on the tuning seasons 2005-06 to 2014-15 (see
+    ``docs/goals.md``).
+
+    Raises:
+        ValueError: If a setting is not a positive number.
+    """
+
+    name = "poisson"
+
+    def __init__(self, window_days: int = 730, ridge: float = 10.0) -> None:
+        if not window_days > 0:
+            raise ValueError(f"The window must be a positive number of days, not {window_days}")
+        if not ridge > 0:
+            raise ValueError(f"The ridge must be a positive number, not {ridge}")
+        self.window_days = window_days
+        self.ridge = ridge
+
+    def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
+        """Add the pre-match expected goals of both sides (replacing them if already there)."""
+        table = matches.drop(columns=GOAL_COLUMNS, errors="ignore")
+        return table.join(self._expected_goals(table))
+
+    def fit(self, train: pd.DataFrame) -> None:
+        """Nothing to learn here: the strengths are refitted every week in :meth:`add_features`.
+
+        The settings (window and ridge) are chosen once, on the tuning
+        seasons, by :func:`seriea.evaluation.tuning.tune_poisson`.
+        """
+
+    def predict(self, test: pd.DataFrame) -> pd.DataFrame:
+        """Turn each match's expected goals into home/draw/away probabilities.
+
+        Matches with no expected goals (those of the very first week of the
+        table, which has no history to learn from) get an empty forecast row.
+        """
+        known = test[GOAL_COLUMNS].notna().all(axis=1).to_numpy()
+        probabilities = np.full((len(test), 3), np.nan)
+        if known.any():
+            means = test.loc[known, GOAL_COLUMNS].to_numpy(dtype=float)
+            scores = score_probabilities(means[:, 0], means[:, 1])
+            probabilities[known] = result_probabilities(scores)
+        return make_forecast(test.index, probabilities)
+
+    def _expected_goals(self, table: pd.DataFrame) -> pd.DataFrame:
+        """Walk through the table week by week, refitting the strengths before each week.
+
+        Returns a table with the :data:`GOAL_COLUMNS`, one row per match.
+
+        Raises:
+            ValueError: If the matches are not sorted by date.
+        """
+        if not table["date"].is_monotonic_increasing:
+            raise ValueError("Matches must be sorted by date to fit strengths without look-ahead")
+
+        dates = table["date"]
+        # The Monday that starts each match's week: the refit point of the match.
+        week_start = (dates - pd.to_timedelta(dates.dt.day_of_week, unit="D")).dt.normalize()
+        date_values = dates.to_numpy()
+        week_values = week_start.to_numpy()
+        season_values = table["season"].astype(str).to_numpy()
+        # Which teams take part in each season is public before it starts (the
+        # fixture list), so using it is not a look-ahead.
+        teams_by_season = {
+            season: set(group["home_team"]) | set(group["away_team"])
+            for season, group in table.groupby("season", sort=False)
+        }
+        seasons = list(teams_by_season)
+        previous_season = dict(zip(seasons[1:], seasons[:-1], strict=True))
+
+        window = np.timedelta64(self.window_days, "D")
+        expected = np.full((len(table), 2), np.nan)
+        latest: TeamStrengths | None = None
+        prior: dict[str, tuple[float, float]] = {}
+        current_season = None
+        # The table is sorted by date, so each week is a block of consecutive
+        # rows: a new block begins wherever the season or the week changes.
+        new_block = np.concatenate(
+            [
+                [True],
+                (season_values[1:] != season_values[:-1]) | (week_values[1:] != week_values[:-1]),
+            ]
+        )
+        block_starts = np.flatnonzero(new_block)
+        block_ends = np.append(block_starts[1:], len(table))
+        for begin, end in zip(block_starts, block_ends, strict=True):
+            season, start = str(season_values[begin]), week_values[begin]
+            if season != current_season:
+                current_season = season
+                before = previous_season.get(season)
+                previous_teams = teams_by_season[before] if before else set()
+                prior = _promoted_prior(latest, teams_by_season[season], previous_teams)
+
+            # The matches of the window, all before the week begins. The dates
+            # are sorted, so a binary search finds where they are.
+            first = int(np.searchsorted(date_values, start - window, side="left"))
+            last = int(np.searchsorted(date_values, start, side="left"))
+            if last == first:
+                continue  # nothing to learn from yet
+            latest = fit_poisson(
+                table.iloc[first:last],
+                teams=teams_by_season[season],
+                ridge=self.ridge,
+                prior=prior,
+                # Last week's strengths are nearly right: starting from them
+                # makes each weekly fit several times faster.
+                start=latest,
+            )
+            week = table.iloc[begin:end]
+            home, away = latest.expected_goals(
+                week["home_team"].tolist(), week["away_team"].tolist()
+            )
+            expected[begin:end] = np.column_stack([home, away])
+
+        return pd.DataFrame(expected, index=table.index, columns=GOAL_COLUMNS)
+
+
+def over_forecast(table: pd.DataFrame, line: float = 2.5) -> pd.Series:
+    """The probability of more than ``line`` goals in each match, from its expected goals.
+
+    Args:
+        table: Matches with the :data:`GOAL_COLUMNS`, as added by
+            :meth:`PoissonModel.add_features`.
+        line: The number of goals to beat; 2.5 by default, the usual betting line.
+
+    Returns:
+        One probability per match; empty where the expected goals are missing.
+    """
+    means = table[GOAL_COLUMNS].to_numpy(dtype=float)
+    known = ~np.isnan(means).any(axis=1)
+    over = np.full(len(table), np.nan)
+    if known.any():
+        scores = score_probabilities(means[known, 0], means[known, 1])
+        over[known] = over_probability(scores, line)
+    return pd.Series(over, index=table.index)
+
+
+def _promoted_prior(
+    latest: TeamStrengths | None, teams: set[str], previous_teams: set[str]
+) -> dict[str, tuple[float, float]]:
+    """The prior strengths of the teams promoted into a new season.
+
+    Args:
+        latest: The last fit before the season starts, or ``None`` if there
+            was none.
+        teams: The teams of the new season.
+        previous_teams: The teams of the season before (empty for the first).
+
+    Returns:
+        For every promoted team, the average (attack, defence) of the
+        relegated teams in ``latest``; empty if that cannot be computed.
+    """
+    if latest is None:
+        return {}
+    promoted = teams - previous_teams
+    relegated = [team for team in previous_teams - teams if team in latest.attack]
+    if not promoted or not relegated:
+        return {}
+    attack = float(np.mean([latest.attack[team] for team in relegated]))
+    defence = float(np.mean([latest.defence[team] for team in relegated]))
+    return dict.fromkeys(promoted, (attack, defence))

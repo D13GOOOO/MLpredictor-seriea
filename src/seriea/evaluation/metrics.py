@@ -144,6 +144,38 @@ def score_forecast(forecast: pd.DataFrame, results: pd.Series) -> pd.DataFrame:
     return scores
 
 
+def score_binary_forecast(probability: pd.Series, happened: pd.Series) -> pd.DataFrame:
+    """Score yes/no forecasts, such as "more than 2.5 goals", match by match.
+
+    The same ideas as for results, with two outcomes instead of three: the
+    log loss is minus the log of the probability given to what happened, and
+    the Brier score is the squared distance between the probability and what
+    happened (1 if it did, 0 if not). For yes/no questions the Brier score is
+    usually written with this single term, so its values run from 0 to 1 and
+    a 50% forecast always scores 0.25.
+
+    Args:
+        probability: The forecast probability that the event happens.
+        happened: Whether it happened, for the same matches (same index).
+
+    Returns:
+        A table with the columns ``log_loss`` and ``brier``; matches without
+        a forecast get empty scores.
+    """
+    p = probability.to_numpy(dtype=float)
+    outcome = happened.loc[probability.index].to_numpy(dtype=float)
+    given_to_outcome = np.where(outcome == 1.0, p, 1.0 - p)
+    scores = pd.DataFrame(
+        {
+            "log_loss": -np.log(np.maximum(given_to_outcome, 1e-15)),
+            "brier": (p - outcome) ** 2,
+        },
+        index=probability.index,
+    )
+    scores[np.isnan(p)] = np.nan  # no forecast, no score
+    return scores
+
+
 def calibration_table(forecast: pd.DataFrame, results: pd.Series, bins: int = 10) -> pd.DataFrame:
     """Check whether the probabilities mean what they say.
 

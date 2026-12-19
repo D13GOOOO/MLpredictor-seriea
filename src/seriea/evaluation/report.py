@@ -11,6 +11,10 @@ instance, has nothing to say when the odds were not recorded), and a model
 excused from the hardest matches would look better than it is. So every table
 here first finds the matches that *all* the models forecast
 (:func:`common_matches`) and scores everyone on those alone.
+
+Besides results, models of goals can be judged on a second question: *will
+there be more than 2.5 goals?* (:func:`compare_over_under`). The bookmakers
+price it too, so there is a benchmark for that as well.
 """
 
 from __future__ import annotations
@@ -19,7 +23,12 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-from seriea.evaluation.metrics import SCORES, paired_difference, score_forecast
+from seriea.evaluation.metrics import (
+    SCORES,
+    paired_difference,
+    score_binary_forecast,
+    score_forecast,
+)
 from seriea.forecasts import PROBABILITY_COLUMNS
 
 
@@ -110,3 +119,40 @@ def scores_by_season(
     table.insert(0, "matches", any_scores.groupby(seasons.loc[any_scores.index]).size())
     table.index.name = "season"
     return table
+
+
+def compare_over_under(
+    probabilities: Mapping[str, pd.Series], matches: pd.DataFrame, line: float = 2.5
+) -> pd.DataFrame:
+    """Score several forecasts of "more than ``line`` goals" on the same matches.
+
+    Args:
+        probabilities: For each model, its probability of more than ``line``
+            goals in each match (empty where it has no opinion).
+        matches: The match table, for the goals actually scored.
+        line: The number of goals to beat.
+
+    Returns:
+        One row per model, best first by log loss, with the number of matches
+        (those every model forecast), the average log loss and Brier score,
+        and the average probability given to "over" next to the share of
+        matches that really had more goals: a quick check of calibration.
+    """
+    known = pd.concat(probabilities, axis=1).dropna().index
+    goals = matches.loc[known, "home_goals"] + matches.loc[known, "away_goals"]
+    happened = goals > line
+    rows = []
+    for name, probability in probabilities.items():
+        scores = score_binary_forecast(probability.loc[known], happened)
+        rows.append(
+            {
+                "model": name,
+                "matches": len(known),
+                "log_loss": float(scores["log_loss"].mean()),
+                "brier": float(scores["brier"].mean()),
+                "predicted_share": float(probability.loc[known].mean()),
+                "observed_share": float(happened.mean()),
+            }
+        )
+    # A stable sort keeps the given order between models that score the same.
+    return pd.DataFrame(rows).set_index("model").sort_values("log_loss", kind="stable")

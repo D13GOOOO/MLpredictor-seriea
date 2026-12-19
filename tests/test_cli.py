@@ -9,21 +9,23 @@ import pytest
 
 from seriea import cli
 from seriea.evaluation.tuning import RECENCY_GRID
+from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league
 
 
 def test_evaluate_prints_the_comparison(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``seriea evaluate`` backtests every model and prints the three tables."""
+    """``seriea evaluate`` backtests every model and prints its tables, goals included."""
     monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
 
     assert cli.main(["evaluate", "--from", "2011-12"]) == 0
 
     output = capsys.readouterr().out
     assert "2011-12 to 2012-13: 60 matches forecast by every model" in output
-    for expected in ("bookmakers (avg)", "elo", "frequencies", "uniform", "Calibration"):
+    for expected in ("bookmakers (avg)", "elo", "poisson", "frequencies", "uniform", "Calibration"):
         assert expected in output
+    assert "More than 2.5 goals" in output
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(
@@ -68,3 +70,20 @@ def test_tune_elo_says_where_the_defaults_stand(
     assert cli.main(["tune-elo", "--from", "2012-13", "--to", "2012-13"]) == 0
 
     assert "The current defaults rank" in capsys.readouterr().out
+
+
+def test_tune_poisson_ranks_windows_and_ridges(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-poisson`` ranks the Poisson settings and says where the defaults stand."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    # A tiny grid that contains the current defaults, whatever they are.
+    defaults = PoissonModel()
+    grid = {"window_days": (defaults.window_days,), "ridge": (1.0, defaults.ridge)}
+    monkeypatch.setattr(cli, "POISSON_GRID", grid)
+
+    assert cli.main(["tune-poisson", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "window_days" in output
+    assert "The current defaults rank" in output

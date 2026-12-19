@@ -70,6 +70,7 @@ standard error. A gap smaller than about two standard errors could be chance.
 | `uniform` | Nothing: 1/3 each. Any model must beat it. | `models/baselines.py` |
 | `frequencies` | How often each result happened in the last 5 seasons: that home sides win more, but not who is playing. | `models/baselines.py` |
 | `elo` | Each team's Elo rating before the match. The rating gap is turned into three probabilities by an ordered logistic regression fitted on the previous 15 seasons, where a match counts half as much every three years it ages. | `models/elo.py`, `models/ordered_logit.py` |
+| `poisson` | Each team's attack and defence strength, refitted every week on the previous two years with a ridge prior; goals as Poisson counts, so it forecasts scores too. | `models/poisson.py`, `models/scores.py` |
 | `bookmakers` | The betting odds, with the bookmaker's margin removed by proportional normalisation. The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
@@ -85,6 +86,7 @@ The 4,329 matches with average pre-match odds (all of them except one in
 |---|---|---|---|---|
 | bookmakers (avg) | 0.9493 | **0.1885** | 0.5623 | — |
 | elo | 0.9683 | 0.1944 | 0.5753 | +0.0059 ± 0.0008 |
+| poisson | 0.9735 | 0.1956 | 0.5782 | +0.0071 ± 0.0008 |
 | frequencies | 1.0774 | 0.2315 | 0.6523 | +0.0430 ± 0.0020 |
 | uniform | 1.0986 | 0.2357 | 0.6667 | +0.0471 ± 0.0021 |
 
@@ -158,13 +160,22 @@ the new model was compared with the old one on the test seasons, once:
   teams playing away. A question for the next models (phase 5 onwards), which
   rate attack and defence separately.
 
+### Phase 5: the Poisson goals model
+
+The Poisson model ranks just behind Elo (+0.0012 ± 0.0006 in RPS, match by
+match). Its calibration table shows why: it gives draws too little (23.6% on
+average against 25.3% observed), the classic flaw of independent Poisson
+goals that Dixon–Coles corrects in phase 6. It also forecasts goals: on
+"more than 2.5 goals" the bookmakers' over/under odds remain far better. The
+whole analysis is in [goals.md](goals.md).
+
 ## Tuning without cheating
 
 Choosing a model's settings is also a form of learning, so it must not use
 the test seasons. The seasons are split in two:
 
 - **2005-06 to 2014-15: tuning.** Settings are chosen here (`seriea tune-elo`,
-  `seriea tune-recency`).
+  `seriea tune-recency`, `seriea tune-poisson`).
 - **2015-16 onwards: testing.** The chosen settings are evaluated here, once.
 
 How the Elo settings and the half-life were chosen is described in

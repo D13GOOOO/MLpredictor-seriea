@@ -17,6 +17,7 @@ Examples::
     seriea evaluate --odds avg_close  # same, against the closing odds
     seriea tune-elo                   # search the best Elo settings (about a minute)
     seriea tune-recency               # search how fast old matches should fade
+    seriea tune-poisson               # search the Poisson model's window and ridge
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -40,18 +41,33 @@ from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
-from seriea.evaluation.report import common_matches, compare_models, scores_by_season
+from seriea.evaluation.report import (
+    common_matches,
+    compare_models,
+    compare_over_under,
+    scores_by_season,
+)
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
+    POISSON_GRID,
     RECENCY_GRID,
     TEST_SEASONS_START,
     TUNING_SEASONS,
+    elo_defaults,
+    poisson_defaults,
     rank_of_defaults,
     tune_elo,
+    tune_poisson,
 )
 from seriea.models.baselines import FrequencyModel, UniformModel
-from seriea.models.bookmakers import ODDS_SOURCES, BookmakerModel
+from seriea.models.bookmakers import (
+    ODDS_SOURCES,
+    OVER_UNDER_SOURCES,
+    BookmakerModel,
+    implied_over_probability,
+)
 from seriea.models.elo import EloModel
+from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
@@ -135,15 +151,17 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model and the bookmakers. Each is trained only on the seasons before
-    the one it forecasts (see :mod:`seriea.evaluation.backtest`). Three tables
-    follow: the overall comparison, the RPS season by season, and the
-    calibration of the Elo model.
+    Elo model, the Poisson model and the bookmakers. Each is trained only on
+    the seasons before the one it forecasts, or for the Poisson model on the
+    weeks before (see :mod:`seriea.evaluation.backtest`). Four tables follow:
+    the overall comparison, the RPS season by season, the calibration of the
+    Elo and Poisson models, and the Poisson model's forecasts of more than 2.5
+    goals against the bookmakers' over/under odds.
     """
     matches = load_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    models = [UniformModel(), FrequencyModel(), EloModel(), bookmakers]
+    models = [UniformModel(), FrequencyModel(), EloModel(), PoissonModel(), bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
     common = common_matches(forecasts)
@@ -156,25 +174,44 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
     print("\nRanked probability score by season:\n")
     _print_table(scores_by_season(forecasts, matches))
-    print("\nCalibration of the Elo model (predicted vs observed frequency):\n")
-    _print_table(calibration_table(forecasts["elo"].loc[common], matches["result"]), 3)
+    for name in ("elo", "poisson"):
+        print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
+        _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
+
+    # The Poisson model forecasts goals too. Its pre-match expected goals are
+    # recomputed here (the backtest keeps only the result forecasts); they use
+    # no later match, exactly as in the backtest.
+    test = matches.loc[common]
+    over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
+    over = {
+        "poisson": over_forecast(PoissonModel().add_features(matches).loc[common]),
+        f"bookmakers ({over_source})": implied_over_probability(test, over_source),
+    }
+    print("\nMore than 2.5 goals: the Poisson model against the over/under odds:\n")
+    _print_table(compare_over_under(over, matches))
     return 0
 
 
-def _run_tuning(args: argparse.Namespace, grid: Mapping[str, Sequence[float]]) -> int:
-    """Backtest the Elo model with every combination of ``grid`` and print the best ones.
+def _run_tuning(
+    args: argparse.Namespace,
+    search: Callable[[pd.DataFrame, Sequence[Season]], pd.DataFrame],
+    defaults: Mapping[str, float | None],
+    model: str,
+) -> int:
+    """Run a grid search and print the best combinations.
 
-    Shared by ``tune-elo`` and ``tune-recency``, which differ only in the grid.
-    After the ranking, it says where the current defaults stand, if the grid
-    contains them: a default far from the top would be worth changing.
+    Shared by every ``tune-*`` command, which differ only in the search they
+    run. After the ranking, it says where the current ``defaults`` stand, if
+    the grid contains them: a default far from the top would be worth
+    changing.
     """
     matches = load_matches()
     seasons = Season.span(args.first, args.last)
-    print(f"Backtesting the Elo model on {seasons[0]} to {seasons[-1]} with every setting...\n")
-    table = tune_elo(matches, seasons, grid)
+    print(f"Backtesting the {model} model on {seasons[0]} to {seasons[-1]} with every setting...\n")
+    table = search(matches, seasons)
     _print_table(table.head(args.top), 5)
 
-    rank = rank_of_defaults(table)
+    rank = rank_of_defaults(table, defaults)
     if rank is not None:
         print(f"\nThe current defaults rank {rank} of {len(table)}.")
     return 0
@@ -186,7 +223,12 @@ def cmd_tune_elo(args: argparse.Namespace) -> int:
     The method, and why it uses only seasons before 2015-16, is explained in
     :mod:`seriea.evaluation.tuning`.
     """
-    return _run_tuning(args, DEFAULT_GRID)
+    return _run_tuning(
+        args,
+        lambda matches, seasons: tune_elo(matches, seasons, DEFAULT_GRID),
+        elo_defaults(),
+        "Elo",
+    )
 
 
 def cmd_tune_recency(args: argparse.Namespace) -> int:
@@ -195,7 +237,25 @@ def cmd_tune_recency(args: argparse.Namespace) -> int:
     The rating settings stay at their (already tuned) defaults; only how the
     model weighs past matches changes. A half-life of ``inf`` means no decay.
     """
-    return _run_tuning(args, RECENCY_GRID)
+    return _run_tuning(
+        args,
+        lambda matches, seasons: tune_elo(matches, seasons, RECENCY_GRID),
+        elo_defaults(),
+        "Elo",
+    )
+
+
+def cmd_tune_poisson(args: argparse.Namespace) -> int:
+    """``seriea tune-poisson``: try many windows and ridges for the Poisson model and rank them.
+
+    Each combination takes about ten seconds, so the whole grid a few minutes.
+    """
+    return _run_tuning(
+        args,
+        lambda matches, seasons: tune_poisson(matches, seasons, POISSON_GRID),
+        poisson_defaults(),
+        "Poisson",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -260,10 +320,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluate.set_defaults(handler=cmd_evaluate)
 
-    # The two tuning commands take the same options; only the grid differs.
+    # The tuning commands take the same options; only the search differs.
     tuning_commands = (
         ("tune-elo", "search the best Elo settings on past seasons", cmd_tune_elo),
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
+        ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
     )
     for name, help_text, handler in tuning_commands:
         tune = commands.add_parser(name, help=help_text)

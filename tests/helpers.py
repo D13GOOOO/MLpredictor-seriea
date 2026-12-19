@@ -188,9 +188,10 @@ def synthetic_league(
     know what a sensible model should learn: strong teams win more, and home
     sides win more than away sides.
 
-    Bookmaker odds (``odds_avg_*``) are included too: the exact probabilities
-    implied by the same Poisson model, with a 5% margin added, so the
-    "bookmakers" in this league know the truth.
+    Bookmaker odds (``odds_avg_*``) are included too, for the result and for
+    more or fewer than 2.5 goals: the exact probabilities implied by the same
+    Poisson model, with a 5% margin added, so the "bookmakers" in this league
+    know the truth.
 
     ``home_advantage`` is the boost of the home side's average goals, on the
     log scale (0.3 means about 35% more goals at home). A list gives one value
@@ -228,6 +229,7 @@ def synthetic_league(
             )
             p_home, p_draw = np.tril(scorelines, -1).sum(), np.trace(scorelines)
             p_away = np.triu(scorelines, 1).sum()
+            p_over = scorelines[np.add.outer(goals, goals) > 2.5].sum()
 
             rows.append(
                 {
@@ -242,6 +244,8 @@ def synthetic_league(
                     "odds_avg_home": 1 / (1.05 * p_home),
                     "odds_avg_draw": 1 / (1.05 * p_draw),
                     "odds_avg_away": 1 / (1.05 * p_away),
+                    "odds_avg_over_2_5": 1 / (1.05 * p_over),
+                    "odds_avg_under_2_5": 1 / (1.05 * (1 - p_over)),
                 }
             )
     return pd.DataFrame(rows)
