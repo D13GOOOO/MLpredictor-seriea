@@ -41,7 +41,12 @@ from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
-from seriea.evaluation.report import common_matches, compare_models, scores_by_season
+from seriea.evaluation.report import (
+    common_matches,
+    compare_models,
+    compare_over_under,
+    scores_by_season,
+)
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
     POISSON_GRID,
@@ -55,8 +60,14 @@ from seriea.evaluation.tuning import (
     tune_poisson,
 )
 from seriea.models.baselines import FrequencyModel, UniformModel
-from seriea.models.bookmakers import ODDS_SOURCES, BookmakerModel
+from seriea.models.bookmakers import (
+    ODDS_SOURCES,
+    OVER_UNDER_SOURCES,
+    BookmakerModel,
+    implied_over_probability,
+)
 from seriea.models.elo import EloModel
+from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
@@ -140,15 +151,17 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model and the bookmakers. Each is trained only on the seasons before
-    the one it forecasts (see :mod:`seriea.evaluation.backtest`). Three tables
-    follow: the overall comparison, the RPS season by season, and the
-    calibration of the Elo model.
+    Elo model, the Poisson model and the bookmakers. Each is trained only on
+    the seasons before the one it forecasts, or for the Poisson model on the
+    weeks before (see :mod:`seriea.evaluation.backtest`). Four tables follow:
+    the overall comparison, the RPS season by season, the calibration of the
+    Elo and Poisson models, and the Poisson model's forecasts of more than 2.5
+    goals against the bookmakers' over/under odds.
     """
     matches = load_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    models = [UniformModel(), FrequencyModel(), EloModel(), bookmakers]
+    models = [UniformModel(), FrequencyModel(), EloModel(), PoissonModel(), bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
     common = common_matches(forecasts)
@@ -161,8 +174,21 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
     print("\nRanked probability score by season:\n")
     _print_table(scores_by_season(forecasts, matches))
-    print("\nCalibration of the Elo model (predicted vs observed frequency):\n")
-    _print_table(calibration_table(forecasts["elo"].loc[common], matches["result"]), 3)
+    for name in ("elo", "poisson"):
+        print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
+        _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
+
+    # The Poisson model forecasts goals too. Its pre-match expected goals are
+    # recomputed here (the backtest keeps only the result forecasts); they use
+    # no later match, exactly as in the backtest.
+    test = matches.loc[common]
+    over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
+    over = {
+        "poisson": over_forecast(PoissonModel().add_features(matches).loc[common]),
+        f"bookmakers ({over_source})": implied_over_probability(test, over_source),
+    }
+    print("\nMore than 2.5 goals: the Poisson model against the over/under odds:\n")
+    _print_table(compare_over_under(over, matches))
     return 0
 
 

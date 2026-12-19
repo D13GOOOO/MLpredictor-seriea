@@ -52,6 +52,15 @@ ODDS_SOURCES: tuple[str, ...] = tuple(
 table's schema, so a bookmaker added there is available here too."""
 
 
+OVER_UNDER_SOURCES: tuple[str, ...] = tuple(
+    column.removeprefix("odds_").removesuffix("_over_2_5")
+    for column in SCHEMA
+    if column.startswith("odds_") and column.endswith("_over_2_5")
+)
+"""The sets of odds on more or fewer than 2.5 goals in the match table
+(``avg`` and ``avg_close``), read from its schema like :data:`ODDS_SOURCES`."""
+
+
 def odds_columns(source: str) -> list[str]:
     """Return the three columns (home, draw, away) of one set of odds, e.g. ``"avg"``.
 
@@ -84,6 +93,29 @@ def margin(odds: pd.DataFrame) -> pd.Series:
     """Return the bookmaker's margin on each match: how far the implied
     probabilities add up beyond 100% (0.05 means 5%)."""
     return (1.0 / odds).sum(axis=1, min_count=3) - 1.0
+
+
+def implied_over_probability(matches: pd.DataFrame, source: str = "avg") -> pd.Series:
+    """The bookmakers' probability of more than 2.5 goals, margin removed, for each match.
+
+    Over/under odds have a margin too, removed the same way as for results:
+    the two inverse odds are divided by their sum. Matches without usable
+    odds get no probability (NaN).
+
+    Args:
+        matches: The match table.
+        source: Which set of over/under odds to use (one of
+            :data:`OVER_UNDER_SOURCES`).
+
+    Raises:
+        ValueError: If there is no such set of odds.
+    """
+    if source not in OVER_UNDER_SOURCES:
+        raise ValueError(
+            f"Unknown over/under odds {source!r}; available: {', '.join(OVER_UNDER_SOURCES)}"
+        )
+    columns = [f"odds_{source}_over_2_5", f"odds_{source}_under_2_5"]
+    return pd.Series(implied_probabilities(matches[columns])[:, 0], index=matches.index)
 
 
 class BookmakerModel(Model):

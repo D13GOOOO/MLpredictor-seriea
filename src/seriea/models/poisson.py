@@ -65,7 +65,7 @@ from scipy.optimize import minimize
 
 from seriea.evaluation.backtest import Model
 from seriea.forecasts import make_forecast
-from seriea.models.scores import result_probabilities, score_probabilities
+from seriea.models.scores import over_probability, result_probabilities, score_probabilities
 
 GOAL_COLUMNS: list[str] = ["home_goals_expected", "away_goals_expected"]
 """The columns that :meth:`PoissonModel.add_features` adds to the match table:
@@ -383,6 +383,26 @@ class PoissonModel(Model):
             expected[begin:end] = np.column_stack([home, away])
 
         return pd.DataFrame(expected, index=table.index, columns=GOAL_COLUMNS)
+
+
+def over_forecast(table: pd.DataFrame, line: float = 2.5) -> pd.Series:
+    """The probability of more than ``line`` goals in each match, from its expected goals.
+
+    Args:
+        table: Matches with the :data:`GOAL_COLUMNS`, as added by
+            :meth:`PoissonModel.add_features`.
+        line: The number of goals to beat; 2.5 by default, the usual betting line.
+
+    Returns:
+        One probability per match; empty where the expected goals are missing.
+    """
+    means = table[GOAL_COLUMNS].to_numpy(dtype=float)
+    known = ~np.isnan(means).any(axis=1)
+    over = np.full(len(table), np.nan)
+    if known.any():
+        scores = score_probabilities(means[known, 0], means[known, 1])
+        over[known] = over_probability(scores, line)
+    return pd.Series(over, index=table.index)
 
 
 def _promoted_prior(
