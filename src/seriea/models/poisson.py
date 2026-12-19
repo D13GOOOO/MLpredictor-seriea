@@ -272,13 +272,17 @@ class PoissonModel(Model):
         ridge: How hard strengths are pulled towards their prior (see
             :func:`fit_poisson`).
 
+    The defaults, a two-year window and a ridge of 10, won the search of
+    ``seriea tune-poisson`` on the tuning seasons 2005-06 to 2014-15 (see
+    ``docs/goals.md``).
+
     Raises:
         ValueError: If a setting is not a positive number.
     """
 
     name = "poisson"
 
-    def __init__(self, window_days: int = 730, ridge: float = 5.0) -> None:
+    def __init__(self, window_days: int = 730, ridge: float = 10.0) -> None:
         if not window_days > 0:
             raise ValueError(f"The window must be a positive number of days, not {window_days}")
         if not ridge > 0:

@@ -9,6 +9,7 @@ import pytest
 
 from seriea import cli
 from seriea.evaluation.tuning import RECENCY_GRID
+from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league
 
 
@@ -76,7 +77,10 @@ def test_tune_poisson_ranks_windows_and_ridges(
 ) -> None:
     """``seriea tune-poisson`` ranks the Poisson settings and says where the defaults stand."""
     monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
-    monkeypatch.setattr(cli, "POISSON_GRID", {"window_days": (730,), "ridge": (1.0, 5.0)})
+    # A tiny grid that contains the current defaults, whatever they are.
+    defaults = PoissonModel()
+    grid = {"window_days": (defaults.window_days,), "ridge": (1.0, defaults.ridge)}
+    monkeypatch.setattr(cli, "POISSON_GRID", grid)
 
     assert cli.main(["tune-poisson", "--from", "2012-13", "--to", "2012-13"]) == 0
 
