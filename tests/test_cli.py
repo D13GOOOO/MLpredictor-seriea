@@ -68,3 +68,17 @@ def test_tune_elo_says_where_the_defaults_stand(
     assert cli.main(["tune-elo", "--from", "2012-13", "--to", "2012-13"]) == 0
 
     assert "The current defaults rank" in capsys.readouterr().out
+
+
+def test_tune_poisson_ranks_windows_and_ridges(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-poisson`` ranks the Poisson settings and says where the defaults stand."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    monkeypatch.setattr(cli, "POISSON_GRID", {"window_days": (730,), "ridge": (1.0, 5.0)})
+
+    assert cli.main(["tune-poisson", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "window_days" in output
+    assert "The current defaults rank" in output

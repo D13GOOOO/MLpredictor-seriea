@@ -8,7 +8,7 @@ import pytest
 
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.report import common_matches, compare_models, scores_by_season
-from seriea.evaluation.tuning import rank_of_defaults, tune_elo
+from seriea.evaluation.tuning import rank_of_defaults, tune_elo, tune_poisson
 from seriea.forecasts import make_forecast
 from seriea.models.baselines import UniformModel
 from seriea.models.bookmakers import BookmakerModel
@@ -98,3 +98,18 @@ def test_rank_of_defaults_finds_the_settings_in_use() -> None:
     assert table.loc[rank, "half_life_days"] == math.inf
 
     assert rank_of_defaults(table, {"k_factor": 20.0, "half_life_days": None}) is None
+
+
+def test_tune_poisson_ranks_every_combination() -> None:
+    """The Poisson model's window and ridge are tuned the same way; unknown settings are refused."""
+    matches = synthetic_league(seasons=3)
+    grid = {"window_days": (200, 400), "ridge": (1.0, 10.0)}
+
+    table = tune_poisson(matches, [Season(2012)], grid)
+
+    assert len(table) == 4
+    assert set(table.columns) == {"window_days", "ridge", "rps", "log_loss"}
+    assert table["rps"].is_monotonic_increasing
+    assert rank_of_defaults(table, {"window_days": 400, "ridge": 10.0}) is not None
+    with pytest.raises(ValueError, match="Unknown Poisson settings"):
+        tune_poisson(matches, [Season(2012)], {"half_life_days": (365.0,)})
