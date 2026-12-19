@@ -106,17 +106,29 @@ class TeamStrengths:
         return home, away
 
 
-def _check_matches(matches: pd.DataFrame) -> None:
-    """Refuse matches that cannot be fitted: missing team names, impossible goal counts.
+def _match_arrays(matches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Take the teams and goals out of the table as plain arrays, refusing unusable values.
+
+    The model is refitted about 1,700 times in a backtest, so the fit works
+    on numpy arrays, which are much faster to handle than table columns.
+
+    Returns:
+        The home teams, the away teams (as arrays of names), the home goals
+        and the away goals (as arrays of numbers).
 
     Raises:
-        ValueError: Describing the problem.
+        ValueError: If a team name is missing or a goal count is impossible.
     """
-    if matches[["home_team", "away_team"]].isna().any().any():
+    home_teams = matches["home_team"].to_numpy(dtype=object)
+    away_teams = matches["away_team"].to_numpy(dtype=object)
+    if pd.isna(home_teams).any() or pd.isna(away_teams).any():
         raise ValueError("Every match needs a home and an away team")
-    goals = matches[["home_goals", "away_goals"]].to_numpy(dtype=float)
+    home_goals = matches["home_goals"].to_numpy(dtype=float)
+    away_goals = matches["away_goals"].to_numpy(dtype=float)
+    goals = np.concatenate([home_goals, away_goals])
     if not np.isfinite(goals).all() or (goals < 0).any():
         raise ValueError("The goals of every match must be known and zero or more")
+    return home_teams, away_teams, home_goals, away_goals
 
 
 def fit_poisson(
@@ -124,6 +136,7 @@ def fit_poisson(
     teams: Iterable[str] | None = None,
     ridge: float = 1.0,
     prior: Mapping[str, tuple[float, float]] | None = None,
+    start: TeamStrengths | None = None,
 ) -> TeamStrengths:
     """Fit attack and defence strengths on past matches.
 
@@ -138,6 +151,9 @@ def fit_poisson(
             as the evidence of ten goals' worth of matches.
         prior: For some teams, the (attack, defence) to pull towards instead
             of 0 (an average team). Used for promoted teams.
+        start: An earlier fit to start the search from, such as last week's.
+            It only makes the search faster: the answer is the same. Teams
+            it does not know start from their prior.
 
     Returns:
         The fitted strengths.
@@ -149,18 +165,18 @@ def fit_poisson(
     """
     if not ridge > 0:
         raise ValueError(f"The ridge must be a positive number, not {ridge}")
-    _check_matches(matches)
+    home_teams, away_teams, home_goals, away_goals = _match_arrays(matches)
     prior = prior or {}
 
-    # Number the teams 0, 1, 2... so that their strengths can live in arrays.
+    # Number the teams 0, 1, 2... in alphabetical order, so that their
+    # strengths can live in arrays; a binary search in the sorted names then
+    # turns every team of every match into its number.
     names = sorted(
-        set(matches["home_team"]) | set(matches["away_team"]) | set(teams or ()) | set(prior)
+        set(np.unique(home_teams)) | set(np.unique(away_teams)) | set(teams or ()) | set(prior)
     )
-    number = {name: position for position, name in enumerate(names)}
-    home_index = matches["home_team"].map(number).to_numpy(dtype=int)
-    away_index = matches["away_team"].map(number).to_numpy(dtype=int)
-    home_goals = matches["home_goals"].to_numpy(dtype=float)
-    away_goals = matches["away_goals"].to_numpy(dtype=float)
+    sorted_names = np.array(names, dtype=object)
+    home_index = np.searchsorted(sorted_names, home_teams)
+    away_index = np.searchsorted(sorted_names, away_teams)
     prior_attack = np.array([prior.get(name, (0.0, 0.0))[0] for name in names])
     prior_defence = np.array([prior.get(name, (0.0, 0.0))[1] for name in names])
     count = len(names)
@@ -202,11 +218,12 @@ def fit_poisson(
         )
         return float(value), gradient
 
-    # Start from an average league: the observed scoring level, no home
-    # advantage, every team at its prior.
-    average_goals = max(float(np.mean(np.concatenate([home_goals, away_goals]))), 0.1)
-    start = np.concatenate([[np.log(average_goals), 0.0], prior_attack, prior_defence])
-    result = minimize(objective, start, jac=True, method="L-BFGS-B")
+    result = minimize(
+        objective,
+        _starting_point(start, names, home_goals, away_goals, prior_attack, prior_defence),
+        jac=True,
+        method="L-BFGS-B",
+    )
     if not np.isfinite(result.x).all():
         raise RuntimeError(f"Poisson fit failed: {result.message}")
 
@@ -217,6 +234,32 @@ def fit_poisson(
         home_advantage=float(fitted[1]),
         intercept=float(fitted[0]),
     )
+
+
+def _starting_point(
+    start: TeamStrengths | None,
+    names: list[str],
+    home_goals: np.ndarray,
+    away_goals: np.ndarray,
+    prior_attack: np.ndarray,
+    prior_defence: np.ndarray,
+) -> np.ndarray:
+    """Where the search for the strengths begins, in the optimiser's order of parameters.
+
+    From an earlier fit if there is one (teams it does not know start at
+    their prior); otherwise from an average league: the observed scoring
+    level, no home advantage, every team at its prior.
+    """
+    if start is not None:
+        attack = [
+            start.attack.get(name, prior) for name, prior in zip(names, prior_attack, strict=True)
+        ]
+        defence = [
+            start.defence.get(name, prior) for name, prior in zip(names, prior_defence, strict=True)
+        ]
+        return np.concatenate([[start.intercept, start.home_advantage], attack, defence])
+    average_goals = max(float(np.mean(np.concatenate([home_goals, away_goals]))), 0.1)
+    return np.concatenate([[np.log(average_goals), 0.0], prior_attack, prior_defence])
 
 
 class PoissonModel(Model):
@@ -329,6 +372,9 @@ class PoissonModel(Model):
                 teams=teams_by_season[season],
                 ridge=self.ridge,
                 prior=prior,
+                # Last week's strengths are nearly right: starting from them
+                # makes each weekly fit several times faster.
+                start=latest,
             )
             week = table.iloc[begin:end]
             home, away = latest.expected_goals(
