@@ -360,11 +360,11 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 |---|---|---|
 | 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | ✅ Done |
 | 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | ✅ Done |
-| 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1) and time decay, tuned on the tuning seasons | Planned |
-| 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two | Planned |
+| 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1), which should fix its shortage of draws, and the time-decay weights of phase 4 applied to the attack and defence strengths, tuned on the tuning seasons | Planned |
+| 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on goals where xG is missing (most of 2025-26) | Planned |
 | 8. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs), each checked for look-ahead | Planned |
 | 9. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
-| 10. Ensembles and calibration | Combining models, recalibrating their probabilities, final comparison with the bookmakers | Planned |
+| 10. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
 
 **Season simulation**
 
@@ -381,7 +381,33 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | 14. Command line | `seriea predict` for the next matches, `seriea simulate` for the season, tidy output | Planned |
 | 15. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
 | 16. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
-| 17. Finishing touches | Automatic checks on every change (continuous integration), final documentation review | Planned |
+| 17. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
+
+### What the results so far have changed
+
+The first five phases were planned before any model had been tested. Their
+results led to four adjustments:
+
+- **Dixon–Coles has a precise target.** The Poisson model gives draws 23.6%
+  against 25.3% observed, the flaw the Dixon–Coles correction exists for;
+  phase 6 also gives the Poisson strengths the time-decay weights that helped
+  Elo in phase 4.
+- **The xG gap is planned for, not discovered.** Match xG exists for 2015-16
+  to 2024-25 and from 2026-27, but only 130 of the 380 matches of 2025-26
+  have it. Phase 7 must fall back on goals where xG is missing.
+- **A sealed final check.** Every model is evaluated once on the test
+  seasons, but as more models are compared on the same matches, the best of
+  them is slightly flattered by luck. So the matches played **from January
+  2027 onwards** are kept out of every analysis: the final model is frozen
+  first, then judged on them, once. No choice can have been influenced by
+  matches that had not been played yet. A promise is not enough, so the code
+  will enforce it: excluding those matches from every evaluation and tuning
+  command by default is the first task of phase 6, before any of them is
+  played.
+- **A realistic target.** The bookmakers are 0.006 of RPS ahead, in every
+  season. Beating them is not a credible goal; closing a good part of the gap
+  with well-calibrated probabilities, which is what the season simulation
+  needs, is.
 
 ## Project layout
 
@@ -423,7 +449,7 @@ docs/
 ├── goals.md          the Poisson goals model, its settings and its results
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
-LICENSE               proprietary license, all rights reserved
+LICENSE               proprietary portfolio license: free to try, not to reuse
 ```
 
 ## Results so far
@@ -477,10 +503,17 @@ bookmakers' odds are very hard to beat: nothing here is betting advice.
 
 Copyright (c) 2026 Diego Guerini. **All rights reserved.**
 
-This is proprietary software, not open source. The code is visible here, but
-that does not give you the right to use it: without the author's written
-permission you may not copy, modify, distribute or reuse any part of it, for
-commercial purposes or otherwise. See [LICENSE](LICENSE) for the full terms.
+This is a **proprietary portfolio project**, not open source. It is public so
+that its work can be seen and judged.
 
-The third-party libraries the project depends on keep their own licenses, and
-the downloaded data keeps the terms of the sites it comes from.
+- **You may** read the code and the documentation, and download and run the
+  software, unmodified and on your own computer, to **try it out and
+  evaluate it**: for example, to see how it works or to assess the author's
+  work.
+- **You may not** copy any part of it into other work, modify it, build on
+  it, redistribute or publish it, or use it for any commercial purpose,
+  without the author's written permission.
+
+See [LICENSE](LICENSE) for the full terms. The third-party libraries the
+project depends on keep their own licenses, and the downloaded data keeps the
+terms of the sites it comes from.
