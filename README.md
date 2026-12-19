@@ -9,9 +9,10 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 to 4 of 17 complete: the data foundation, historical xG, Elo
-> ratings, the evaluation framework and time-decay weighting. See the
-> [roadmap](#roadmap) and the [first results](#results-so-far).
+> **Status:** phases 1 to 5 of 17 complete: the data foundation, historical xG, Elo
+> ratings, the evaluation framework, time-decay weighting and the Poisson goals
+> model. See the [architecture](#architecture), the [roadmap](#roadmap) and the
+> [first results](#results-so-far).
 
 ## Quick start
 
@@ -31,6 +32,7 @@ seriea ratings       # current Elo ratings of the teams
 seriea evaluate      # backtest the models on 2015-16 onwards and compare them with the bookmakers
 seriea tune-elo      # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
 seriea tune-recency  # search how fast old matches should fade, on the same seasons
+seriea tune-poisson  # search the Poisson model's window and ridge (a few minutes)
 ```
 
 From Python or a notebook:
@@ -44,6 +46,299 @@ from seriea.ratings.elo import compute_elo
 
 matches = matches.join(compute_elo(matches))  # adds pre-match Elo ratings (docs/ratings.md)
 ```
+
+## Architecture
+
+The diagram shows the project as it will be when the roadmap is complete:
+solid green boxes are built, dashed grey ones are planned, blue ones are
+outside the project.
+
+```mermaid
+flowchart TB
+    subgraph SRC["① External sources"]
+        direction LR
+        FD["football-data.co.uk<br/>results · match stats · odds"]
+        IA["Internet Archive<br/>archived Understat xG"]
+        FX["Fixture list<br/>phase 11"]
+        FD ~~~ IA ~~~ FX
+    end
+
+    subgraph DATA["② Data layer · seriea.data"]
+        direction LR
+        HTTP["HTTP client<br/>HTTPS allowlist<br/>timeouts · size caps"]
+        PARSE["Parsers and adapters<br/>old and new CSV formats<br/>archived JSON pages"]
+        VAL["Validation<br/>canonical team names<br/>fail-fast checks"]
+        TABLE[("Match table<br/>tidy · Parquet<br/>atomic writes")]
+        HTTP --> PARSE --> VAL --> TABLE
+    end
+
+    subgraph FEAT["③ Ratings and features · computed without look-ahead"]
+        direction LR
+        ELO["Elo ratings<br/>online updates · carry-over"]
+        DECAY["Time-decay weights<br/>exponential half-life"]
+        FT["Feature table<br/>form · rest · rolling xG<br/>phase 8"]
+        ELO ~~~ DECAY ~~~ FT
+    end
+
+    subgraph MOD["④ Models · one interface: add_features → fit → predict"]
+        direction LR
+        BASE["Baselines<br/>uniform · frequencies"]
+        BOOK["Bookmakers<br/>implied probabilities"]
+        OL["Elo + ordered logit<br/>maximum likelihood"]
+        POI["Poisson GLM<br/>attack · defence<br/>ridge prior · weekly refits"]
+        DC["Dixon–Coles · xG<br/>phases 6–7"]
+        ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 9"]
+        ENS["Ensemble and<br/>recalibration<br/>phase 10"]
+        BASE ~~~ BOOK ~~~ OL ~~~ POI
+        DC ~~~ ML ~~~ ENS
+    end
+
+    subgraph EVAL["⑤ Evaluation"]
+        direction LR
+        WF["Walk-forward backtest<br/>outcomes hidden"]
+        SC["Proper scoring rules<br/>RPS · log loss · Brier<br/>calibration"]
+        TUNE["Grid search<br/>tuning 2005–15<br/>testing 2015→"]
+        WF ~~~ SC ~~~ TUNE
+    end
+
+    subgraph SIM["⑥ Season simulation · phases 11–13"]
+        direction LR
+        MC["Monte Carlo<br/>sampled scores · tie-breaks"]
+        TAB["Title · Europe ·<br/>relegation odds"]
+        MC --> TAB
+    end
+
+    subgraph UI["⑦ Interfaces"]
+        direction LR
+        CLI["Command line<br/>seriea"]
+        NB["Notebooks<br/>phase 15"]
+        WEB["Streamlit web app<br/>phase 16"]
+        CLI ~~~ NB ~~~ WEB
+    end
+
+    subgraph KEY["Legend"]
+        direction LR
+        K1["built"]
+        K2["planned"]
+        K3["external"]
+        K1 ~~~ K2 ~~~ K3
+    end
+
+    SRC --> DATA --> FEAT --> MOD
+    MOD --> EVAL
+    MOD --> SIM
+    EVAL --> UI
+    SIM --> UI
+    UI ~~~ KEY
+
+    classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
+    classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
+    class FD,IA,K3 source
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,BASE,BOOK,OL,POI,WF,SC,TUNE,CLI,K1 done
+    class FX,FT,DC,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style MOD fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style EVAL fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style SIM fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style UI fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style KEY fill:#ffffff,stroke:#e2e8f0,color:#64748b
+```
+
+### The layers, top to bottom
+
+Data flows downwards, and each layer only uses the ones above it (a
+*layered architecture*): the models know nothing about downloads, the
+interfaces nothing about how a model is fitted.
+
+1. **External sources.** [football-data.co.uk](https://www.football-data.co.uk/)
+   for results, match statistics and odds since 1993-94; the
+   [Internet Archive](https://web.archive.org/) for the xG of Understat,
+   which went offline in 2026; later, a source for the fixture list.
+2. **Data layer** (`seriea.data`), a small *ETL pipeline*.
+   **Extract:** one HTTP client is the only code allowed to touch the
+   network: HTTPS only, an allowlist of hosts, timeouts, a cap on response
+   size, retries for GET requests only, and a cache so that downloads are
+   *idempotent*. **Transform:** one *adapter* per source maps its formats
+   (three decades of CSV layouts, JSON embedded in archived web pages) onto a
+   single schema, with canonical team names. **Load:** the result is a
+   *tidy* table, one row per match, stored as Parquet with *atomic writes*
+   (a temporary file, then a rename), so a crash never leaves a half-written
+   file. Validation is *fail-fast*: an unknown team or an impossible score
+   stops the pipeline instead of slipping into the models.
+3. **Ratings and features**, under one rule: whatever is attached to a match
+   is a function of *earlier* matches only, so there is no *data leakage*.
+   **Elo ratings** are an *online learning* algorithm, updated after every
+   match, with *regression to the mean* over the summer. **Time-decay
+   weights** make old matches count less, halving every *half-life*. Tests
+   enforce the rule by truncating the history and checking that nothing
+   already computed changes.
+4. **Models.** Every model implements one abstract interface, `Model`, with
+   three methods: `add_features`, `fit`, `predict`. This is the *strategy
+   pattern*: the backtest, the tuning and the command line work with any
+   model, and a new model needs no change elsewhere (the *open/closed
+   principle*). The statistics, from the simplest to the most refined:
+   - **baselines**: uniform probabilities and historical *base rates*;
+   - **bookmakers**: *implied probabilities* with the *overround* removed;
+   - **Elo + ordered logit**: a *cumulative link model* turning a rating gap
+     into three ordered probabilities, fitted by weighted *maximum
+     likelihood*;
+   - **Poisson GLM**: attack and defence strengths with a log link, a
+     *ridge penalty* that acts as a Gaussian *prior* (a *MAP estimate*),
+     fitted with L-BFGS on an analytic gradient and refitted every week with
+     *warm starts*;
+   - planned: **Dixon–Coles** (dependence between low scores, time decay),
+     **xG-based strengths**, **regularised multinomial logistic regression**
+     and **gradient-boosted trees** on a feature table, then **ensembles**
+     and **recalibration** (Platt scaling, isotonic regression).
+5. **Evaluation.** A *walk-forward backtest*, the time-series form of
+   cross-validation: each season is forecast by a model trained on earlier
+   seasons only, and the outcomes are hidden from it. Forecasts are judged
+   with *proper scoring rules* (ranked probability score, log loss, Brier
+   score) and *calibration tables*; differences between models come with
+   *paired standard errors*. Settings are chosen by *grid search* on tuning
+   seasons kept apart from the test seasons.
+6. **Season simulation** (planned). A *Monte Carlo* simulation samples the
+   scores of the remaining matches from the goals models thousands of times,
+   applies Serie A's tie-break rules, and counts how often each team wins the
+   title, reaches Europe or goes down. Like every model, it will be
+   backtested on past seasons.
+7. **Interfaces.** Thin layers over the core library: the `seriea` command
+   (no logic of its own, only parsing options and printing), then notebooks
+   and a Streamlit web app. The package does the work; the interfaces only
+   present it.
+
+### Engineering principles
+
+- **Single responsibility.** Each module does one job and opens with a
+  docstring explaining it. Plain functions and dataclasses, no frameworks.
+- **Immutable values, pure functions.** Settings and fitted models are frozen
+  dataclasses (`EloSettings`, `OrderedLogit`, `TeamStrengths`); functions
+  return new tables instead of changing their inputs.
+- **Fail fast, fail loudly.** Bad data and meaningless settings raise clear
+  errors at once; the command line shows expected errors as one-line
+  messages and lets real bugs show their full traceback.
+- **Tests that need no internet.** Fake HTTP sessions, hand-written files
+  with the real quirks, and a *synthetic league* whose true team strengths
+  are known, so tests can check that a model learns what it should
+  (*simulation-based testing*). Tests against the real websites are opt-in.
+- **Static checks.** `mypy --strict` for types; `ruff` for style, likely
+  bugs and security rules (the checks of *bandit*).
+- **Secure by default.** Network allowlist, no `pickle` for stored data,
+  dependencies pinned with hashes (`pip-tools`) and audited for known
+  vulnerabilities (`pip-audit`).
+
+### Statistical principles
+
+- **No look-ahead.** A forecast uses only what was known before kick-off.
+- **Honest evaluation.** Out-of-sample only, scored with proper scoring
+  rules, against the strongest benchmark available: the bookmakers.
+- **Tuning is learning too.** Settings are chosen on 2005-06 to 2014-15 with
+  a rule fixed in advance; the test seasons, 2015-16 onwards, are used once.
+- **Shrinkage for small samples.** Priors and penalties keep a team with a
+  handful of matches from looking like a world-beater.
+- **Report uncertainty, and failures.** Every comparison comes with its
+  standard error, and a model that does not help is reported as such (see
+  the Poisson model in [the results](#results-so-far)).
+
+## How it was built
+
+The project was rewritten from scratch in two stages, with a different
+method for each.
+
+```mermaid
+flowchart LR
+    subgraph P1["Part 1 · Foundations · phases 1–3"]
+        direction TB
+        A1["Data retrieval<br/>safe downloads · caching"]
+        A2["Cleaning and validation<br/>canonical team names<br/>score and schema checks"]
+        A3["Evaluation framework<br/>walk-forward backtest<br/>proper scoring rules<br/>baselines · bookmakers"]
+        A1 --> A2 --> A3
+    end
+
+    subgraph P2["Part 2 · Models, test-driven · phase 4 onwards"]
+        direction TB
+        B1["Feature branch<br/>feature/phase-N"]
+        subgraph TDD["TDD cycle"]
+            direction LR
+            R["🔴 Red<br/>failing test<br/>committed"]
+            G["🟢 Green<br/>simplest code<br/>that passes"]
+            F["🔵 Refactor<br/>tests stay green"]
+            R --> G --> F --> R
+        end
+        B2["Tuning on 2005–15<br/>selection rule fixed first"]
+        B3["One evaluation<br/>on 2015 onwards"]
+        B4["Docs · pull request<br/>merge into master"]
+        B1 --> TDD --> B2 --> B3 --> B4
+    end
+
+    P1 --> P2
+
+    classDef step fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
+    classDef red fill:#fee2e2,stroke:#dc2626,color:#450a0a
+    classDef green fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef blue fill:#dbeafe,stroke:#2563eb,color:#172554
+    class A1,A2,A3,B1,B2,B3,B4 step
+    class R red
+    class G green
+    class F blue
+    style P1 fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style P2 fill:#ffffff,stroke:#cbd5e1,color:#0f172a
+    style TDD fill:#f8fafc,stroke:#94a3b8,color:#0f172a
+```
+
+**Part 1: foundations (phases 1 to 3).** Data came first, because every
+number downstream depends on it. The first step was a survey of the free
+sources, which in 2026 had changed a lot: FBref had lost its xG data,
+Understat had gone offline (its pages are now read from the Internet
+Archive), and the ClubElo API had closed (so the project computes its own Elo
+ratings). Then came retrieval, cleaning and validation, and then the
+evaluation framework, *before* any serious model, so that every model since
+has been judged by the same rules. Tests were written alongside the code,
+built around the real quirks of the data: two date formats, renamed columns,
+a match awarded 0-3 after being played 2-1.
+
+**Part 2: models, test-driven (phase 4 onwards).** Each phase now follows
+*test-driven development* and the *GitHub flow*: a branch per phase, a
+failing test committed before the code that makes it pass, a pull request at
+the end. Empirical choices, such as a half-life or a ridge penalty, are not
+something a unit test can decide; they follow the tuning protocol above. The
+details are in [docs/development.md](docs/development.md#workflow).
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'git0': '#2563eb', 'git1': '#d97706', 'git2': '#059669', 'gitBranchLabel0': '#ffffff', 'gitBranchLabel1': '#ffffff', 'gitBranchLabel2': '#ffffff', 'commitLabelColor': '#0f172a', 'commitLabelBackground': '#f1f5f9'}, 'gitGraph': {'mainBranchName': 'master', 'rotateCommitLabel': true}} }%%
+gitGraph
+    commit id: "phases 1–3"
+    branch feature/phase-4-recency
+    checkout feature/phase-4-recency
+    commit id: "test: decay weights" type: REVERSE
+    commit id: "feat: decay weights"
+    commit id: "test: weighted fit" type: REVERSE
+    commit id: "feat: weighted fit"
+    commit id: "feat: tuned defaults" type: HIGHLIGHT
+    commit id: "docs: results"
+    checkout master
+    merge feature/phase-4-recency id: "PR #1"
+    branch feature/phase-5-poisson
+    checkout feature/phase-5-poisson
+    commit id: "test: scores" type: REVERSE
+    commit id: "feat: scores"
+    commit id: "test: Poisson model" type: REVERSE
+    commit id: "feat: Poisson model"
+    commit id: "perf: warm starts"
+    commit id: "feat: tuned settings" type: HIGHLIGHT
+    commit id: "docs: architecture"
+    checkout master
+    merge feature/phase-5-poisson id: "PR #2"
+```
+
+In the history, ✕ marks a *red* commit (a test that fails on purpose,
+specifying what comes next) and ■ a tuning decision. Every green commit
+passes the full suite of checks: `pytest`, `ruff check`, `ruff format` and
+`mypy --strict`. Automatic checks on every push (continuous integration)
+arrive in phase 17.
 
 ## Roadmap
 
@@ -64,7 +359,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | Phase | Content | Status |
 |---|---|---|
 | 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | ✅ Done |
-| 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | Planned |
+| 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | ✅ Done |
 | 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1) and time decay, tuned on the tuning seasons | Planned |
 | 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two | Planned |
 | 8. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs), each checked for look-ahead | Planned |
@@ -113,31 +408,35 @@ src/seriea/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface
 │   ├── report.py         models side by side, on the same matches
-│   └── tuning.py         choosing the Elo settings and half-life on past seasons
+│   └── tuning.py         grid searches for every model's settings, on past seasons
 └── models/
     ├── baselines.py      1/3 each; historical frequencies
     ├── bookmakers.py     probabilities implied by the betting odds
     ├── ordered_logit.py  from one strength gap to three probabilities
-    └── elo.py            the Elo model
+    ├── elo.py            the Elo model
+    ├── scores.py         from expected goals to scores, results and over/under
+    └── poisson.py        the Poisson goals model: attack and defence strengths
 tests/                offline unit tests (+ opt-in network tests)
 docs/
 ├── data.md           sources, table schema, coverage, validation
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
+├── goals.md          the Poisson goals model, its settings and its results
 ├── evaluation.md     how models are tested, and the results
-└── development.md    setup, checks, dependency updates, PyCharm
+└── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary license, all rights reserved
 ```
 
 ## Results so far
 
 Walk-forward backtest on the 4,329 Serie A matches from 2015-16 to December
-2026. Every forecast was made by a model trained only on earlier seasons.
+2026. Every forecast was made by a model that had seen only earlier matches.
 The scores are ranked probability scores, where lower is better:
 
 | Model | RPS |
 |---|---|
 | Bookmakers (average odds, margin removed) | **0.1885** |
 | Elo model | 0.1944 |
+| Poisson goals model | 0.1956 |
 | Historical home/draw/away frequencies | 0.2315 |
 | 1/3 each | 0.2357 |
 
@@ -145,21 +444,15 @@ Elo gets most of the way from the naive baselines to the bookmakers, but the
 bookmakers remain clearly better in every season. Since phase 4 the Elo model
 lets old matches fade (a match counts half as much every three years), which
 helps it follow a striking decline of the home advantage: a small but
-consistent gain, from 0.1947 to 0.1944. The details are in
-[docs/evaluation.md](docs/evaluation.md).
+consistent gain, from 0.1947 to 0.1944.
 
-## Design principles
-
-- **Simple parts.** Each module does one job and starts with a docstring that
-  explains it. Plain functions and dataclasses; no clever frameworks.
-- **No look-ahead.** A prediction for a match may only use information
-  available before kick-off. The backtest hides every outcome from the model
-  it tests, and the tests check that features never use later matches.
-- **Fail loudly on bad data.** Downloads are validated before they are saved;
-  an unknown team name or an inconsistent score stops the pipeline.
-- **Secure by default.** Network access only over HTTPS to an allowlist of
-  hosts, with timeouts and size limits; dependencies pinned with hashes and
-  audited with `pip-audit`; no `pickle` for stored artifacts.
+The Poisson goals model of phase 5 does not beat Elo (+0.0012 ± 0.0006):
+like every model with independent Poisson goals, it gives draws too little
+probability, which is what Dixon–Coles corrects in phase 6. It forecasts
+goals as well, but on "more than 2.5 goals" it barely beats the historical
+average, while the bookmakers' over/under odds are clearly better. A negative
+result, reported as such. The details are in
+[docs/evaluation.md](docs/evaluation.md) and [docs/goals.md](docs/goals.md).
 
 ## Data sources
 

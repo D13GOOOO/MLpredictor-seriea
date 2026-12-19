@@ -27,6 +27,46 @@ mypy                   # static type checks (strict)
 
 All of them should pass before a change is committed.
 
+## Workflow
+
+From phase 4 onwards the project follows a fixed routine.
+
+**One branch per phase.** Work happens on a branch such as
+`feature/phase-5-poisson`, created from `master`; when the phase is complete
+(code, tests, documentation, README) it is merged back through a pull
+request. `master` only ever receives finished phases. This is the
+lightweight *GitHub flow*: there are no release branches, because the
+project is not shipped in versions.
+
+**Test-driven development.** Every behaviour starts as a test:
+
+1. **Red.** Write a test for the next small piece of behaviour, run it and
+   watch it fail *for the right reason* (the function does not exist yet,
+   or gives the wrong answer), then commit it as `test: ...`.
+2. **Green.** Write the simplest code that makes it pass, with every other
+   check still passing, and commit it as `feat: ...`.
+3. **Refactor.** Improve the code (clarity, speed) with the tests as a
+   safety net, committed as `refactor: ...` or `perf: ...`.
+
+The commit history therefore reads as a sequence of specifications, each
+followed by its implementation. Commit messages follow the
+*Conventional Commits* style: `test:`, `feat:`, `fix:`, `perf:`, `docs:`,
+`chore:`.
+
+**Empirical choices are not TDD material.** A test can say that a half-life
+halves weights; it cannot say which half-life forecasts best. Those choices
+follow their own protocol:
+
+1. the selection rule is written down first (normally: the best average RPS);
+2. the search runs on the tuning seasons, 2005-06 to 2014-15, only;
+3. if the winner sits at the edge of the grid, the grid is widened and the
+   search repeated, still on the tuning seasons;
+4. the winner becomes the default, and only then is the model evaluated on
+   the test seasons, 2015-16 onwards, once.
+
+Looking at the test seasons before choosing would turn them into tuning
+seasons, and the reported results would be flattered.
+
 ## Writing style for code
 
 The code is meant to be read by anyone, not only by its authors, so comments
