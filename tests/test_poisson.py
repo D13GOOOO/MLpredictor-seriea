@@ -113,6 +113,26 @@ def test_fit_rejects_bad_matches(column: str, value: int | None, message: str) -
         fit_poisson(matches)
 
 
+def test_a_warm_start_changes_the_speed_not_the_result() -> None:
+    """Starting the search from an earlier fit reaches the same strengths.
+
+    The model refits every week, and last week's strengths are an excellent
+    starting point for this week's search; but the answer must not depend on
+    where the search starts, only how fast it gets there. Teams missing from
+    the earlier fit (here "Newcomer") simply start from their prior.
+    """
+    matches = _simulated_matches(rounds=10, seed=7)
+    earlier = fit_poisson(matches.iloc[:60], ridge=2.0)
+
+    cold = fit_poisson(matches, teams=[*TEAMS, "Newcomer"], ridge=2.0)
+    warm = fit_poisson(matches, teams=[*TEAMS, "Newcomer"], ridge=2.0, start=earlier)
+
+    for team in [*TEAMS, "Newcomer"]:
+        assert warm.attack[team] == pytest.approx(cold.attack[team], abs=1e-4)
+        assert warm.defence[team] == pytest.approx(cold.defence[team], abs=1e-4)
+    assert warm.home_advantage == pytest.approx(cold.home_advantage, abs=1e-4)
+
+
 def test_fit_rejects_a_meaningless_ridge() -> None:
     """The ridge must be a positive number: without it, strengths are not even defined."""
     with pytest.raises(ValueError, match="ridge"):
