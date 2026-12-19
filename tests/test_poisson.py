@@ -12,7 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from seriea.models.poisson import fit_poisson
+from seriea.evaluation.backtest import walk_forward
+from seriea.evaluation.metrics import score_forecast
+from seriea.models.baselines import UniformModel
+from seriea.models.poisson import GOAL_COLUMNS, PoissonModel, fit_poisson
+from seriea.seasons import Season
+from tests.helpers import synthetic_league
 
 TEAMS = ["Alpha", "Beta", "Gamma", "Delta"]
 ATTACK = {"Alpha": 0.3, "Beta": 0.1, "Gamma": -0.1, "Delta": -0.3}
@@ -112,3 +117,101 @@ def test_fit_rejects_a_meaningless_ridge() -> None:
     """The ridge must be a positive number: without it, strengths are not even defined."""
     with pytest.raises(ValueError, match="ridge"):
         fit_poisson(_simulated_matches(rounds=1, seed=6), ridge=0.0)
+
+
+# --- The model ----------------------------------------------------------------------
+
+
+def test_expected_goals_do_not_look_ahead() -> None:
+    """The expected goals of a match must not change when later matches are removed.
+
+    The same rule as for the Elo ratings (see ``test_models.py``): the history
+    is cut short at several points, including just before and after the start
+    of a season, and the matches still present must get exactly the same values.
+    """
+    matches = synthetic_league(seasons=3, teams=4)  # 12 matches per season
+    full = PoissonModel().add_features(matches)
+    for cut in (5, 12, 13, 20, 30):
+        partial = PoissonModel().add_features(matches.iloc[:cut])
+        pd.testing.assert_frame_equal(partial, full.iloc[:cut])
+
+
+def test_the_first_season_has_no_forecast_and_later_ones_do() -> None:
+    """With no earlier matches there is nothing to learn from: the first season stays empty."""
+    matches = synthetic_league(seasons=2)
+    table = PoissonModel().add_features(matches)
+
+    first = table["season"] == "2010-11"
+    assert table.loc[first, GOAL_COLUMNS].isna().all().all()
+    assert (table.loc[~first, GOAL_COLUMNS] > 0).all().all()
+
+
+def test_the_model_keeps_up_during_the_season() -> None:
+    """A result changes the expectations of the following weeks, not of the earlier ones.
+
+    The model is refitted every week on the matches played before it, so a
+    surprising result in mid-season is taken into account straight away.
+    """
+    matches = synthetic_league(seasons=2)
+    changed = matches.copy()
+    middle = changed.index[changed["season"] == "2011-12"][15]
+    changed.loc[middle, ["home_goals", "away_goals", "result"]] = [9, 0, "H"]
+
+    before = PoissonModel().add_features(matches)[GOAL_COLUMNS]
+    after = PoissonModel().add_features(changed)[GOAL_COLUMNS]
+
+    week_later = changed["date"] >= changed.loc[middle, "date"] + pd.Timedelta(days=7)
+    earlier = changed.index <= middle
+    pd.testing.assert_frame_equal(before[earlier], after[earlier])
+    assert not np.allclose(before[week_later], after[week_later])
+
+
+def _promoted_team_first_home_goals(replaced: str) -> float:
+    """Expected goals of a promoted team in its first home match.
+
+    In a two-season made-up league, ``replaced`` is relegated after the first
+    season and its place taken by "Newcomer", which has never played before.
+    """
+    matches = synthetic_league(seasons=2)
+    second = matches["season"] == "2011-12"
+    for side in ("home_team", "away_team"):
+        matches.loc[second & (matches[side] == replaced), side] = "Newcomer"
+    table = PoissonModel().add_features(matches)
+    first_home = table[table["home_team"] == "Newcomer"].iloc[0]
+    return float(first_home["home_goals_expected"])
+
+
+def test_a_promoted_team_starts_from_the_team_it_replaces() -> None:
+    """A newcomer replacing the weakest team is expected to score less than one replacing the strongest.
+
+    Team A is the weakest of the made-up league and team F the strongest.
+    The newcomer has no matches at all, so only its prior, the strength of
+    the relegated team, can make the difference.
+    """
+    assert _promoted_team_first_home_goals("Team A") < _promoted_team_first_home_goals("Team F")
+
+
+def test_poisson_model_learns_that_strength_and_home_matter() -> None:
+    """On the made-up league, the model clearly beats the 1/3 baseline and favours strong home sides."""
+    matches = synthetic_league(seasons=6, teams=8, seed=3)
+    seasons = [Season(2014), Season(2015)]
+
+    forecast = walk_forward(matches, PoissonModel(), seasons)
+    uniform = walk_forward(matches, UniformModel(), seasons)
+    model_rps = score_forecast(forecast, matches["result"])["rps"].mean()
+    uniform_rps = score_forecast(uniform, matches["result"])["rps"].mean()
+    assert model_rps < uniform_rps - 0.02
+
+    test = matches.loc[forecast.index]
+    strong_at_home = forecast[(test["home_team"] == "Team H") & (test["away_team"] == "Team A")]
+    weak_at_home = forecast[(test["home_team"] == "Team A") & (test["away_team"] == "Team H")]
+    assert (strong_at_home["p_home"] > 0.6).all()
+    assert (weak_at_home["p_home"] < strong_at_home["p_home"].min()).all()
+
+
+def test_poisson_model_refuses_meaningless_settings() -> None:
+    """A wrong setting is caught when the model is created."""
+    with pytest.raises(ValueError, match="ridge"):
+        PoissonModel(ridge=0)
+    with pytest.raises(ValueError, match="window"):
+        PoissonModel(window_days=0)
