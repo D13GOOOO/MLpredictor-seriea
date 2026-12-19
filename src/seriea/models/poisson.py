@@ -36,6 +36,22 @@ normal prior on every strength, and it does three jobs:
 
 The pull is fixed in size, so it matters a lot for a team with three matches
 and hardly at all for one with seventy: exactly how a prior should behave.
+
+**Keeping up with the season.** Strengths change during a season (injuries,
+new coaches, form), and a model fitted once in August would miss all of it.
+So :class:`PoissonModel` refits the strengths **every week**, on the matches
+of the previous ``window_days`` days played before that week began, and
+uses them to forecast the matches of the week. In the backtest this happens in
+:meth:`PoissonModel.add_features`, under the usual rule: what is attached to
+a match depends only on matches played before it. (Results from earlier in the
+same week, say a Wednesday match before a Sunday one, wait for the next
+week's refit. A daily refit would catch them, at several times the cost.)
+
+**Promoted teams.** A team that was not in the league last season starts with
+the average strength of the teams that went down, the same rule the Elo
+ratings use (:mod:`seriea.ratings.elo`): the clubs moving between Serie A and
+Serie B tend to be of similar strength. That average comes from the last fit
+of the previous season, so it uses no match of the new one.
 """
 
 from __future__ import annotations
@@ -46,6 +62,14 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
+
+from seriea.evaluation.backtest import Model
+from seriea.forecasts import make_forecast
+from seriea.models.scores import result_probabilities, score_probabilities
+
+GOAL_COLUMNS: list[str] = ["home_goals_expected", "away_goals_expected"]
+"""The columns that :meth:`PoissonModel.add_features` adds to the match table:
+the goals each side was expected to score, as known before kick-off."""
 
 
 @dataclass(frozen=True)
@@ -193,3 +217,149 @@ def fit_poisson(
         home_advantage=float(fitted[1]),
         intercept=float(fitted[0]),
     )
+
+
+class PoissonModel(Model):
+    """Forecasts matches from attack and defence strengths refitted every week.
+
+    Args:
+        window_days: How far back, in days, the matches used for each weekly
+            fit go. A longer window gives steadier strengths, a shorter one
+            follows changes faster.
+        ridge: How hard strengths are pulled towards their prior (see
+            :func:`fit_poisson`).
+
+    Raises:
+        ValueError: If a setting is not a positive number.
+    """
+
+    name = "poisson"
+
+    def __init__(self, window_days: int = 730, ridge: float = 5.0) -> None:
+        if not window_days > 0:
+            raise ValueError(f"The window must be a positive number of days, not {window_days}")
+        if not ridge > 0:
+            raise ValueError(f"The ridge must be a positive number, not {ridge}")
+        self.window_days = window_days
+        self.ridge = ridge
+
+    def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
+        """Add the pre-match expected goals of both sides (replacing them if already there)."""
+        table = matches.drop(columns=GOAL_COLUMNS, errors="ignore")
+        return table.join(self._expected_goals(table))
+
+    def fit(self, train: pd.DataFrame) -> None:
+        """Nothing to learn here: the strengths are refitted every week in :meth:`add_features`.
+
+        The settings (window and ridge) are chosen once, on the tuning
+        seasons, by :func:`seriea.evaluation.tuning.tune_poisson`.
+        """
+
+    def predict(self, test: pd.DataFrame) -> pd.DataFrame:
+        """Turn each match's expected goals into home/draw/away probabilities.
+
+        Matches with no expected goals (those of the very first week of the
+        table, which has no history to learn from) get an empty forecast row.
+        """
+        known = test[GOAL_COLUMNS].notna().all(axis=1).to_numpy()
+        probabilities = np.full((len(test), 3), np.nan)
+        if known.any():
+            means = test.loc[known, GOAL_COLUMNS].to_numpy(dtype=float)
+            scores = score_probabilities(means[:, 0], means[:, 1])
+            probabilities[known] = result_probabilities(scores)
+        return make_forecast(test.index, probabilities)
+
+    def _expected_goals(self, table: pd.DataFrame) -> pd.DataFrame:
+        """Walk through the table week by week, refitting the strengths before each week.
+
+        Returns a table with the :data:`GOAL_COLUMNS`, one row per match.
+
+        Raises:
+            ValueError: If the matches are not sorted by date.
+        """
+        if not table["date"].is_monotonic_increasing:
+            raise ValueError("Matches must be sorted by date to fit strengths without look-ahead")
+
+        dates = table["date"]
+        # The Monday that starts each match's week: the refit point of the match.
+        week_start = (dates - pd.to_timedelta(dates.dt.day_of_week, unit="D")).dt.normalize()
+        date_values = dates.to_numpy()
+        week_values = week_start.to_numpy()
+        season_values = table["season"].astype(str).to_numpy()
+        # Which teams take part in each season is public before it starts (the
+        # fixture list), so using it is not a look-ahead.
+        teams_by_season = {
+            season: set(group["home_team"]) | set(group["away_team"])
+            for season, group in table.groupby("season", sort=False)
+        }
+        seasons = list(teams_by_season)
+        previous_season = dict(zip(seasons[1:], seasons[:-1], strict=True))
+
+        expected = np.full((len(table), 2), np.nan)
+        latest: TeamStrengths | None = None
+        prior: dict[str, tuple[float, float]] = {}
+        current_season = None
+        # The table is sorted by date, so each week is a block of consecutive
+        # rows: a new block begins wherever the season or the week changes.
+        new_block = np.concatenate(
+            [
+                [True],
+                (season_values[1:] != season_values[:-1]) | (week_values[1:] != week_values[:-1]),
+            ]
+        )
+        block_starts = np.flatnonzero(new_block)
+        block_ends = np.append(block_starts[1:], len(table))
+        for begin, end in zip(block_starts, block_ends, strict=True):
+            season, start = str(season_values[begin]), week_values[begin]
+            if season != current_season:
+                current_season = season
+                before = previous_season.get(season)
+                previous_teams = teams_by_season[before] if before else set()
+                prior = _promoted_prior(latest, teams_by_season[season], previous_teams)
+
+            # The matches of the window, all before the week begins. The dates
+            # are sorted, so a binary search finds where they are.
+            window = np.timedelta64(self.window_days, "D")
+            first = int(np.searchsorted(date_values, start - window, side="left"))
+            last = int(np.searchsorted(date_values, start, side="left"))
+            if last == first:
+                continue  # nothing to learn from yet
+            latest = fit_poisson(
+                table.iloc[first:last],
+                teams=teams_by_season[season],
+                ridge=self.ridge,
+                prior=prior,
+            )
+            week = table.iloc[begin:end]
+            home, away = latest.expected_goals(
+                week["home_team"].tolist(), week["away_team"].tolist()
+            )
+            expected[begin:end] = np.column_stack([home, away])
+
+        return pd.DataFrame(expected, index=table.index, columns=GOAL_COLUMNS)
+
+
+def _promoted_prior(
+    latest: TeamStrengths | None, teams: set[str], previous_teams: set[str]
+) -> dict[str, tuple[float, float]]:
+    """The prior strengths of the teams promoted into a new season.
+
+    Args:
+        latest: The last fit before the season starts, or ``None`` if there
+            was none.
+        teams: The teams of the new season.
+        previous_teams: The teams of the season before (empty for the first).
+
+    Returns:
+        For every promoted team, the average (attack, defence) of the
+        relegated teams in ``latest``; empty if that cannot be computed.
+    """
+    if latest is None:
+        return {}
+    promoted = teams - previous_teams
+    relegated = [team for team in previous_teams - teams if team in latest.attack]
+    if not promoted or not relegated:
+        return {}
+    attack = float(np.mean([latest.attack[team] for team in relegated]))
+    defence = float(np.mean([latest.defence[team] for team in relegated]))
+    return dict.fromkeys(promoted, (attack, defence))

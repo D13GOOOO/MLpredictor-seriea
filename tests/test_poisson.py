@@ -136,14 +136,22 @@ def test_expected_goals_do_not_look_ahead() -> None:
         pd.testing.assert_frame_equal(partial, full.iloc[:cut])
 
 
-def test_the_first_season_has_no_forecast_and_later_ones_do() -> None:
-    """With no earlier matches there is nothing to learn from: the first season stays empty."""
+def test_only_the_very_first_week_has_no_expected_goals() -> None:
+    """Before any match is played there is nothing to learn from; from the second week on there is.
+
+    The made-up league starts on Friday 20 August 2010 with a match every
+    three days, so its first week holds a single match: the next one is on
+    Monday the 23rd, when a new week begins. Every later match has expected
+    goals, including those of the rest of the first season, learned from the
+    weeks before them.
+    """
     matches = synthetic_league(seasons=2)
     table = PoissonModel().add_features(matches)
 
-    first = table["season"] == "2010-11"
-    assert table.loc[first, GOAL_COLUMNS].isna().all().all()
-    assert (table.loc[~first, GOAL_COLUMNS] > 0).all().all()
+    first_week = table["date"] < pd.Timestamp("2010-08-23")
+    assert first_week.sum() == 1
+    assert table.loc[first_week, GOAL_COLUMNS].isna().all().all()
+    assert (table.loc[~first_week, GOAL_COLUMNS] > 0).all().all()
 
 
 def test_the_model_keeps_up_during_the_season() -> None:
@@ -155,7 +163,9 @@ def test_the_model_keeps_up_during_the_season() -> None:
     matches = synthetic_league(seasons=2)
     changed = matches.copy()
     middle = changed.index[changed["season"] == "2011-12"][15]
-    changed.loc[middle, ["home_goals", "away_goals", "result"]] = [9, 0, "H"]
+    changed.at[middle, "home_goals"] = 9
+    changed.at[middle, "away_goals"] = 0
+    changed.at[middle, "result"] = "H"
 
     before = PoissonModel().add_features(matches)[GOAL_COLUMNS]
     after = PoissonModel().add_features(changed)[GOAL_COLUMNS]
@@ -182,7 +192,7 @@ def _promoted_team_first_home_goals(replaced: str) -> float:
 
 
 def test_a_promoted_team_starts_from_the_team_it_replaces() -> None:
-    """A newcomer replacing the weakest team is expected to score less than one replacing the strongest.
+    """A newcomer replacing a weak team is expected to score less than one replacing a strong one.
 
     Team A is the weakest of the made-up league and team F the strongest.
     The newcomer has no matches at all, so only its prior, the strength of
@@ -192,7 +202,7 @@ def test_a_promoted_team_starts_from_the_team_it_replaces() -> None:
 
 
 def test_poisson_model_learns_that_strength_and_home_matter() -> None:
-    """On the made-up league, the model clearly beats the 1/3 baseline and favours strong home sides."""
+    """On the made-up league, the model beats the 1/3 baseline and favours strong home sides."""
     matches = synthetic_league(seasons=6, teams=8, seed=3)
     seasons = [Season(2014), Season(2015)]
 
