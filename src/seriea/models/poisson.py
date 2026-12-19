@@ -342,6 +342,7 @@ class PoissonModel(Model):
         seasons = list(teams_by_season)
         previous_season = dict(zip(seasons[1:], seasons[:-1], strict=True))
 
+        window = np.timedelta64(self.window_days, "D")
         expected = np.full((len(table), 2), np.nan)
         latest: TeamStrengths | None = None
         prior: dict[str, tuple[float, float]] = {}
@@ -366,7 +367,6 @@ class PoissonModel(Model):
 
             # The matches of the window, all before the week begins. The dates
             # are sorted, so a binary search finds where they are.
-            window = np.timedelta64(self.window_days, "D")
             first = int(np.searchsorted(date_values, start - window, side="left"))
             last = int(np.searchsorted(date_values, start, side="left"))
             if last == first:
