@@ -296,6 +296,10 @@ class PoissonModel(Model):
 
     name = "poisson"
 
+    extra_columns: tuple[str, ...] = ()
+    """Columns besides the expected goals that a variant of the model computes
+    every week (see :meth:`_week_extras`); none for the plain Poisson model."""
+
     def __init__(
         self, window_days: int = 730, ridge: float = 10.0, half_life_days: float | None = None
     ) -> None:
@@ -310,8 +314,8 @@ class PoissonModel(Model):
 
     def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
         """Add the pre-match expected goals of both sides (replacing them if already there)."""
-        table = matches.drop(columns=GOAL_COLUMNS, errors="ignore")
-        return table.join(self._expected_goals(table))
+        table = matches.drop(columns=[*GOAL_COLUMNS, *self.extra_columns], errors="ignore")
+        return table.join(self._weekly_features(table))
 
     def fit(self, train: pd.DataFrame) -> None:
         """Nothing to learn here: the strengths are refitted every week in :meth:`add_features`.
@@ -326,18 +330,43 @@ class PoissonModel(Model):
         Matches with no expected goals (those of the very first week of the
         table, which has no history to learn from) get an empty forecast row.
         """
-        known = test[GOAL_COLUMNS].notna().all(axis=1).to_numpy()
+        known = test[[*GOAL_COLUMNS, *self.extra_columns]].notna().all(axis=1).to_numpy()
         probabilities = np.full((len(test), 3), np.nan)
         if known.any():
-            means = test.loc[known, GOAL_COLUMNS].to_numpy(dtype=float)
-            scores = score_probabilities(means[:, 0], means[:, 1])
-            probabilities[known] = result_probabilities(scores)
+            probabilities[known] = result_probabilities(self._score_tables(test[known]))
         return make_forecast(test.index, probabilities)
 
-    def _expected_goals(self, table: pd.DataFrame) -> pd.DataFrame:
+    def _score_tables(self, test: pd.DataFrame) -> np.ndarray:
+        """The probability of every score of each match, from its pre-match features.
+
+        This and :meth:`_week_extras` are the two places where a variant of
+        the model (such as :class:`~seriea.models.dixon_coles.DixonColesModel`)
+        differs; the weekly walk through the table is shared. In design
+        pattern terms, this class is a *template method*.
+        """
+        means = test[GOAL_COLUMNS].to_numpy(dtype=float)
+        return score_probabilities(means[:, 0], means[:, 1])
+
+    def _week_extras(
+        self,
+        strengths: TeamStrengths,
+        window: pd.DataFrame,
+        weights: np.ndarray | None,
+    ) -> tuple[float, ...]:
+        """Values of the :attr:`extra_columns` for one week, from that week's fit.
+
+        Args:
+            strengths: The strengths just fitted.
+            window: The matches they were fitted on.
+            weights: The weights of those matches (``None``: all equal).
+        """
+        return ()
+
+    def _weekly_features(self, table: pd.DataFrame) -> pd.DataFrame:
         """Walk through the table week by week, refitting the strengths before each week.
 
-        Returns a table with the :data:`GOAL_COLUMNS`, one row per match.
+        Returns a table with the :data:`GOAL_COLUMNS` and the
+        :attr:`extra_columns`, one row per match.
 
         Raises:
             ValueError: If the matches are not sorted by date.
@@ -361,7 +390,7 @@ class PoissonModel(Model):
         previous_season = dict(zip(seasons[1:], seasons[:-1], strict=True))
 
         window = np.timedelta64(self.window_days, "D")
-        expected = np.full((len(table), 2), np.nan)
+        expected = np.full((len(table), 2 + len(self.extra_columns)), np.nan)
         latest: TeamStrengths | None = None
         prior: dict[str, tuple[float, float]] = {}
         current_season = None
@@ -410,9 +439,11 @@ class PoissonModel(Model):
             home, away = latest.expected_goals(
                 week["home_team"].tolist(), week["away_team"].tolist()
             )
-            expected[begin:end] = np.column_stack([home, away])
+            expected[begin:end, :2] = np.column_stack([home, away])
+            expected[begin:end, 2:] = self._week_extras(latest, window_matches, weights)
 
-        return pd.DataFrame(expected, index=table.index, columns=GOAL_COLUMNS)
+        columns = [*GOAL_COLUMNS, *self.extra_columns]
+        return pd.DataFrame(expected, index=table.index, columns=columns)
 
 
 def over_forecast(table: pd.DataFrame, line: float = 2.5) -> pd.Series:
