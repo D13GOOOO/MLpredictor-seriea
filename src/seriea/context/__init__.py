@@ -23,10 +23,12 @@ import pandas as pd
 
 from seriea.context.schedule import add_rest
 from seriea.context.standings import add_standings
+from seriea.context.travel import add_travel
 
 CONTEXT_GROUPS: dict[str, tuple[str, ...]] = {
     "rest": ("rest",),
     "standings": ("europe_gap", "relegation_margin"),
+    "travel": ("travel",),
 }
 """The groups of context covariates, each judged as a whole by the selection rule.
 
@@ -36,4 +38,4 @@ The names are those the goals models take (each with a ``home_`` and an
 
 def add_context(matches: pd.DataFrame) -> pd.DataFrame:
     """Return ``matches`` with the columns of every context feature in :data:`CONTEXT_GROUPS`."""
-    return add_standings(add_rest(matches))
+    return add_travel(add_standings(add_rest(matches)))

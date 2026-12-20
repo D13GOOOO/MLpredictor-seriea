@@ -287,3 +287,18 @@ def _result(home_goals: int, away_goals: int) -> str:
     if home_goals > away_goals:
         return "H"
     return "A" if away_goals > home_goals else "D"
+
+
+def synthetic_stadiums(teams: int = 8) -> dict[str, Any]:
+    """Made-up stadiums for the teams of :func:`synthetic_league`, a degree of latitude apart.
+
+    The travel feature needs every team's stadium; the real table in
+    ``seriea.context.travel`` only knows real clubs, so tests that compute it
+    on the made-up league put these in its place with ``monkeypatch``.
+    """
+    from seriea.context.travel import Stadium
+
+    return {
+        f"Team {chr(ord('A') + number)}": Stadium(f"Q{number}", "Stadium", 40.0 + number, 10.0)
+        for number in range(teams)
+    }

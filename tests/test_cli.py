@@ -8,10 +8,11 @@ function is replaced by one returning the made-up league of
 import pytest
 
 from seriea import cli
+from seriea.context import travel
 from seriea.evaluation.tuning import RECENCY_GRID
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.poisson import PoissonModel
-from tests.helpers import synthetic_league
+from tests.helpers import synthetic_league, synthetic_stadiums
 
 
 def test_evaluate_prints_the_comparison(
@@ -121,6 +122,7 @@ def test_select_context_reports_every_group(
     """``seriea select-context`` adds the context to the table and judges each group."""
     monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
     monkeypatch.setattr(cli, "CONTEXT_GROUPS", {"rest": ("rest",)})
+    monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
 
     assert cli.main(["select-context", "--from", "2012-13", "--to", "2012-13"]) == 0
 

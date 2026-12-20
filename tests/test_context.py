@@ -9,7 +9,7 @@ kick-off, and the tests check that by cutting the history short.
 import pandas as pd
 import pytest
 
-from seriea.context import CONTEXT_GROUPS, add_context
+from seriea.context import CONTEXT_GROUPS, add_context, travel
 from seriea.context.schedule import add_rest
 from seriea.context.standings import (
     STANDINGS_COLUMNS,
@@ -19,7 +19,7 @@ from seriea.context.standings import (
 )
 from seriea.context.travel import STADIUMS, add_travel, distance_km
 from seriea.teams import CANONICAL_TEAMS
-from tests.helpers import synthetic_league
+from tests.helpers import synthetic_league, synthetic_stadiums
 
 
 def _tiny_league() -> pd.DataFrame:
@@ -112,8 +112,9 @@ def test_serie_a_format(season: str, expected: LeagueFormat) -> None:
     assert serie_a_format(season) == expected
 
 
-def test_add_context_adds_every_group_s_columns() -> None:
+def test_add_context_adds_every_group_s_columns(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every covariate named in CONTEXT_GROUPS gets its two columns, for every match."""
+    monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
     table = add_context(synthetic_league(seasons=2))
 
     for covariates in CONTEXT_GROUPS.values():
