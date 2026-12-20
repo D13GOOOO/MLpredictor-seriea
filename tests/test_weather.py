@@ -99,3 +99,26 @@ def test_weather_features_are_the_same_for_both_sides() -> None:
         assert table[f"home_{name}"].equals(table[f"away_{name}"])
         assert table.loc[1, f"home_{name}"] == 0.0
     assert not np.isnan(table[[f"home_{name}" for name in WEATHER_COVARIATES]].to_numpy()).any()
+
+
+def test_update_weather_works_on_arrow_backed_tables(tmp_path: object) -> None:
+    """The saved match table stores text as Arrow strings; grouping by stadium must still work.
+
+    A regression test: the first version built (latitude, longitude) pairs with
+    ``map``, which on Arrow-backed columns produced a type that could not be
+    grouped, and failed on the real table while passing on plain test tables.
+    """
+    matches = pd.DataFrame(
+        {
+            "match_id": pd.Series(["m1", "m2"], dtype="string[pyarrow]"),
+            "date": pd.to_datetime(["2020-09-20", "2020-09-21"]),
+            "home_team": pd.Series(["Roma", "Milan"], dtype="string[pyarrow]"),
+            "away_team": pd.Series(["Milan", "Roma"], dtype="string[pyarrow]"),
+        }
+    )
+    answer = _archive_answer(["2020-09-20", "2020-09-21"], [25.0, 18.5], [0.0, 12.0], [10.0, 30.0])
+    session = FakeSession({f"{ARCHIVE_URL}*": answer})
+
+    weather = update_weather(matches, data_dir=tmp_path, client=_client(session))  # type: ignore[arg-type]
+
+    assert weather["match_id"].tolist() == ["m1", "m2"]
