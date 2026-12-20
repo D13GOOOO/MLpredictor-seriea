@@ -10,6 +10,12 @@ import pandas as pd
 import pytest
 
 from seriea.context.schedule import add_rest
+from seriea.context.standings import (
+    STANDINGS_COLUMNS,
+    LeagueFormat,
+    add_standings,
+    serie_a_format,
+)
 from tests.helpers import synthetic_league
 
 
@@ -44,3 +50,60 @@ def test_rest_does_not_look_ahead() -> None:
     full = add_rest(matches)
     for cut in (1, 7, 30, 31, 45):
         pd.testing.assert_frame_equal(add_rest(matches.iloc[:cut]), full.iloc[:cut])
+
+
+# --- Standings ---------------------------------------------------------------------------
+
+
+def _small_format(season: str) -> LeagueFormat:
+    """A four-team league where only the leader qualifies and the last one goes down."""
+    return LeagueFormat(teams=4, european_places=1, relegated=1)
+
+
+def test_standings_measure_the_gaps_in_points_still_available() -> None:
+    """Gaps to the European places and above the relegation zone, over the points left.
+
+    After the first day A has 3 points, C and D 1, B 0, and every team has
+    five of its six matches left: 3 x 5 + 3 = 18 points of scale. In A-C on
+    the second day, A leads (gap 0) and is 3 points above the last place
+    (3/18); C is 2 behind the leader (2/18) and 1 above the last (1/18). On
+    the first day every gap is 0.
+    """
+    rows = [
+        ("2020-09-20", "A", "B", 1, 0),
+        ("2020-09-20", "C", "D", 0, 0),
+        ("2020-09-27", "A", "C", 0, 0),
+    ]
+    matches = pd.DataFrame(
+        rows, columns=["date", "home_team", "away_team", "home_goals", "away_goals"]
+    )
+    matches["date"] = pd.to_datetime(matches["date"])
+    matches["season"] = "2020-21"
+
+    table = add_standings(matches, _small_format)
+
+    first_day = table.iloc[:2]
+    assert (first_day[STANDINGS_COLUMNS] == 0).all().all()
+    second = table.iloc[2]
+    assert second["home_europe_gap"] == pytest.approx(0.0)
+    assert second["home_relegation_margin"] == pytest.approx(3 / 18)
+    assert second["away_europe_gap"] == pytest.approx(2 / 18)
+    assert second["away_relegation_margin"] == pytest.approx(1 / 18)
+
+
+def test_standings_do_not_look_ahead() -> None:
+    """Matches of the same day do not see each other, and later matches change nothing."""
+    matches = synthetic_league(seasons=2)
+    league = lambda season: LeagueFormat(teams=6, european_places=2, relegated=1)  # noqa: E731
+    full = add_standings(matches, league)
+    for cut in (1, 7, 30, 31, 45):
+        pd.testing.assert_frame_equal(add_standings(matches.iloc[:cut], league), full.iloc[:cut])
+
+
+@pytest.mark.parametrize(
+    ("season", "expected"),
+    [("1995-96", LeagueFormat(18, 4, 4)), ("2004-05", LeagueFormat(20, 4, 3))],
+)
+def test_serie_a_format(season: str, expected: LeagueFormat) -> None:
+    """18 teams and 4 relegated until 2003-04, 20 teams and 3 relegated since."""
+    assert serie_a_format(season) == expected
