@@ -8,6 +8,7 @@ kick-off, and the tests check that by cutting the history short.
 
 import pandas as pd
 import pytest
+from seriea.context.travel import STADIUMS, add_travel, distance_km
 
 from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.context.schedule import add_rest
@@ -17,6 +18,7 @@ from seriea.context.standings import (
     add_standings,
     serie_a_format,
 )
+from seriea.teams import CANONICAL_TEAMS
 from tests.helpers import synthetic_league
 
 
@@ -117,3 +119,27 @@ def test_add_context_adds_every_group_s_columns() -> None:
     for covariates in CONTEXT_GROUPS.values():
         for name in covariates:
             assert table[[f"home_{name}", f"away_{name}"]].notna().all().all()
+
+
+# --- Travel ------------------------------------------------------------------------------
+
+
+def test_every_team_has_a_stadium() -> None:
+    """Each team of the table needs coordinates, or the travel feature cannot be computed."""
+    assert set(STADIUMS) == set(CANONICAL_TEAMS)
+
+
+def test_distance_between_stadiums() -> None:
+    """San Siro to the Stadio Olimpico is about 477 km as the crow flies; a derby is 0."""
+    assert distance_km("Milan", "Roma") == pytest.approx(477, abs=10)
+    assert distance_km("Inter", "Milan") == pytest.approx(0.0)
+
+
+def test_travel_is_the_away_side_s_distance() -> None:
+    """The away side travels the distance between the stadiums, in units of 500 km."""
+    matches = pd.DataFrame({"home_team": ["Roma", "Inter"], "away_team": ["Milan", "Milan"]})
+
+    table = add_travel(matches)
+
+    assert table["home_travel"].tolist() == [0.0, 0.0]
+    assert table["away_travel"].tolist() == pytest.approx([distance_km("Milan", "Roma") / 500, 0.0])
