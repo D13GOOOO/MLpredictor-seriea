@@ -9,7 +9,7 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 to 6 of 17 complete: the data foundation, historical xG, Elo
+> **Status:** phases 1 to 6 of 18 complete: the data foundation, historical xG, Elo
 > ratings, the evaluation framework, time-decay weighting, the Poisson goals
 > model and Dixon–Coles. See the [architecture](#architecture), the
 > [roadmap](#roadmap) and the [first results](#results-so-far).
@@ -60,8 +60,9 @@ flowchart TB
         direction LR
         FD["football-data.co.uk<br/>results · match stats · odds"]
         IA["Internet Archive<br/>archived Understat xG"]
-        FX["Fixture list<br/>phase 11"]
-        FD ~~~ IA ~~~ FX
+        FX["Fixture list<br/>phase 12"]
+        MORE["Europe · players · injuries<br/>markets · coaches<br/>phase 7"]
+        FD ~~~ IA ~~~ FX ~~~ MORE
     end
 
     subgraph DATA["② Data layer · seriea.data"]
@@ -77,7 +78,7 @@ flowchart TB
         direction LR
         ELO["Elo ratings<br/>online updates · carry-over"]
         DECAY["Time-decay weights<br/>exponential half-life"]
-        FT["Feature table<br/>form · rest · rolling xG<br/>phase 8"]
+        FT["Feature table<br/>form · rest · rolling xG<br/>phase 9"]
         ELO ~~~ DECAY ~~~ FT
     end
 
@@ -88,9 +89,9 @@ flowchart TB
         OL["Elo + ordered logit<br/>maximum likelihood"]
         POI["Poisson GLM<br/>attack · defence<br/>ridge prior · time decay<br/>weekly refits"]
         DC["Dixon–Coles<br/>low-score correction<br/>ρ by maximum likelihood"]
-        XG["xG-based strengths<br/>phase 7"]
-        ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 9"]
-        ENS["Ensemble and<br/>recalibration<br/>phase 10"]
+        XG["xG-based strengths<br/>phase 8"]
+        ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 10"]
+        ENS["Ensemble and<br/>recalibration<br/>phase 11"]
         BASE ~~~ BOOK ~~~ OL ~~~ POI ~~~ DC
         XG ~~~ ML ~~~ ENS
     end
@@ -103,7 +104,7 @@ flowchart TB
         WF ~~~ SC ~~~ TUNE
     end
 
-    subgraph SIM["⑥ Season simulation · phases 11–13"]
+    subgraph SIM["⑥ Season simulation · phases 12–14"]
         direction LR
         MC["Monte Carlo<br/>sampled scores · tie-breaks"]
         TAB["Title · Europe ·<br/>relegation odds"]
@@ -113,8 +114,8 @@ flowchart TB
     subgraph UI["⑦ Interfaces"]
         direction LR
         CLI["Command line<br/>seriea"]
-        NB["Notebooks<br/>phase 15"]
-        WEB["Streamlit web app<br/>phase 16"]
+        NB["Notebooks<br/>phase 16"]
+        WEB["Streamlit web app<br/>phase 17"]
         CLI ~~~ NB ~~~ WEB
     end
 
@@ -138,7 +139,7 @@ flowchart TB
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,K3 source
     class HTTP,PARSE,VAL,TABLE,ELO,DECAY,BASE,BOOK,OL,POI,DC,WF,SC,TUNE,CLI,K1 done
-    class FX,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class FX,MORE,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -351,7 +352,7 @@ In the history, ✕ marks a *red* commit (a test that fails on purpose,
 specifying what comes next) and ■ a tuning decision. Every green commit
 passes the full suite of checks: `pytest`, `ruff check`, `ruff format` and
 `mypy --strict`. Automatic checks on every push (continuous integration)
-arrive in phase 17.
+arrive in phase 18.
 
 ## Roadmap
 
@@ -374,27 +375,51 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | ✅ Done |
 | 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | ✅ Done |
 | 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1), which should fix its shortage of draws, and the time-decay weights of phase 4 applied to the attack and defence strengths, tuned on the tuning seasons | ✅ Done |
-| 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on goals where xG is missing (most of 2025-26) | Planned |
-| 8. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs), each checked for look-ahead | Planned |
-| 9. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
-| 10. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
+| 7. Information expansion | Every source of information that can be found and lawfully used, in five sub-phases (below) | Planned |
+| 8. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on goals where xG is missing (most of 2025-26) | Planned |
+| 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | Planned |
+| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
+| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
 
 **Season simulation**
 
 | Phase | Content | Status |
 |---|---|---|
-| 11. Fixtures | A reliable source for the full fixture list of the current season, validated and cached | Planned |
-| 12. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
-| 13. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
+| 12. Fixtures | A reliable source for the full fixture list of the current season, validated and cached | Planned |
+| 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
+| 14. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
 
 **Interfaces**
 
 | Phase | Content | Status |
 |---|---|---|
-| 14. Command line | `seriea predict` for the next matches, `seriea simulate` for the season, tidy output | Planned |
-| 15. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
-| 16. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
-| 17. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
+| 15. Command line | `seriea predict` for the next matches, `seriea simulate` for the season, tidy output | Planned |
+| 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
+| 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
+| 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
+
+### Phase 7: information expansion
+
+The bookmakers' edge is mostly information: line-ups, injuries, rotation,
+European fatigue, the market's reaction to late news. Phase 7 goes after all
+of it, one kind of information per sub-phase, each with its own branch and
+pull request:
+
+| Sub-phase | Content |
+|---|---|
+| 7.1 Source survey | Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
+| 7.2 Context from our own data | What the match table already implies: what is at stake in the standings, the domestic schedule, coach changes (a small curated file) |
+| 7.3 European and cup matches | Fixtures and results of the UEFA competitions and the Coppa Italia: rest days, rotation risk, form in Europe |
+| 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
+| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as the survey of 7.1 finds sources with history and acceptable terms |
+
+**Try everything, keep what demonstrably helps.** Every source is a
+candidate, but a candidate becomes part of the model only if it improves the
+forecasts on the tuning seasons by more than chance would (a "gain" smaller
+than the standard error is noise, and noise in the inputs makes forecasts
+worse on new matches); it is then checked once on the test seasons. Every
+new column gets a look-ahead test, and sources are only used within their
+terms of use: no scraping where a site forbids it.
 
 ### What the results so far have changed
 
@@ -408,7 +433,7 @@ results led to four adjustments:
   model so far.*
 - **The xG gap is planned for, not discovered.** Match xG exists for 2015-16
   to 2024-25 and from 2026-27, but only 130 of the 380 matches of 2025-26
-  have it. Phase 7 must fall back on goals where xG is missing.
+  have it. Phase 8 must fall back on goals where xG is missing.
 - **A sealed final check.** Every model is evaluated once on the test
   seasons, but as more models are compared on the same matches, the best of
   them is slightly flattered by luck. So the matches played **from January

@@ -3,7 +3,7 @@
 Models that forecast **goals**, not only results: how many each side is
 expected to score, and from there the probability of every score, of each
 result and of more than 2.5 goals. Phase 5 built the first of them, the
-Poisson model; Dixon–Coles (phase 6) and the season simulation (phase 12)
+Poisson model; Dixon–Coles (phase 6) and the season simulation (phase 13)
 will build on the same pieces.
 
 ## From expected goals to scores
@@ -128,7 +128,7 @@ goals or more?"*, for which the bookmakers publish over/under odds:
   "over" vary too much from match to match (standard deviation 0.096,
   against 0.076 for the bookmakers): the team-by-team scoring estimates
   carry more noise than signal. Time-decay weights and the Dixon–Coles
-  correction (phase 6), then xG (phase 7), are the natural next steps.
+  correction (phase 6), then xG (phase 8), are the natural next steps.
 
 ## The Dixon–Coles model
 
