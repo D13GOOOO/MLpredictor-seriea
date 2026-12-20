@@ -407,11 +407,11 @@ pull request:
 
 | Sub-phase | Content |
 |---|---|
-| 7.1 Source survey | Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
+| 7.1 Source survey ✅ | Done: [docs/sources.md](docs/sources.md). Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
 | 7.2 Context from our own data | What the match table already implies: what is at stake in the standings, the domestic schedule, coach changes (a small curated file) |
 | 7.3 European and cup matches | Fixtures and results of the UEFA competitions and the Coppa Italia: rest days, rotation risk, form in Europe |
 | 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
-| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as the survey of 7.1 finds sources with history and acceptable terms |
+| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
 
 **Try everything, keep what demonstrably helps.** Every source is a
 candidate, but a candidate becomes part of the model only if it improves the
@@ -487,6 +487,7 @@ docs/
 ├── data.md           sources, table schema, coverage, validation
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
 ├── goals.md          the goals models (Poisson, Dixon–Coles), settings and results
+├── sources.md        every candidate data source: coverage, terms, cost, verdict
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse
