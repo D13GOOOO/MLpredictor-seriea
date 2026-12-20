@@ -369,6 +369,12 @@ class PoissonModel(Model):
         half_life_days: After how many days a match counts half as much in
             the weekly fits (see :mod:`seriea.recency`); ``None``, the
             default, gives every match of the window the same weight.
+        covariates: Names of extra pre-match information to use, such as
+            ``"rest"``. Each name needs two columns in the match table, one
+            per side: ``home_<name>`` and ``away_<name>`` (the context
+            features of :mod:`seriea.context` add them). Their effects are
+            learned every week with the strengths (see :func:`fit_poisson`),
+            and the model's name lists them.
 
     The defaults, a two-year window and a ridge of 10, won the search of
     ``seriea tune-poisson`` on the tuning seasons 2005-06 to 2014-15 (see
@@ -385,7 +391,11 @@ class PoissonModel(Model):
     every week (see :meth:`_week_extras`); none for the plain Poisson model."""
 
     def __init__(
-        self, window_days: int = 730, ridge: float = 10.0, half_life_days: float | None = None
+        self,
+        window_days: int = 730,
+        ridge: float = 10.0,
+        half_life_days: float | None = None,
+        covariates: Sequence[str] = (),
     ) -> None:
         if not window_days > 0:
             raise ValueError(f"The window must be a positive number of days, not {window_days}")
@@ -395,11 +405,34 @@ class PoissonModel(Model):
         self.window_days = window_days
         self.ridge = ridge
         self.half_life_days = half_life_days
+        self.covariates = tuple(covariates)
+        if self.covariates:
+            self.name = " + ".join([type(self).name, *self.covariates])
 
     def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
-        """Add the pre-match expected goals of both sides (replacing them if already there)."""
+        """Add the pre-match expected goals of both sides (replacing them if already there).
+
+        Raises:
+            ValueError: If the columns of a covariate are missing.
+        """
+        missing = [
+            column
+            for name in self.covariates
+            for column in (f"home_{name}", f"away_{name}")
+            if column not in matches.columns
+        ]
+        if missing:
+            raise ValueError(f"{self.name} needs the columns {missing} in the match table")
         table = matches.drop(columns=[*GOAL_COLUMNS, *self.extra_columns], errors="ignore")
         return table.join(self._weekly_features(table))
+
+    def _covariate_values(self, matches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | None:
+        """The covariates of each side of ``matches`` as two arrays, or ``None`` without any."""
+        if not self.covariates:
+            return None
+        home = matches[[f"home_{name}" for name in self.covariates]].to_numpy(dtype=float)
+        away = matches[[f"away_{name}" for name in self.covariates]].to_numpy(dtype=float)
+        return home, away
 
     def fit(self, train: pd.DataFrame) -> None:
         """Nothing to learn here: the strengths are refitted every week in :meth:`add_features`.
@@ -518,10 +551,13 @@ class PoissonModel(Model):
                 # makes each weekly fit several times faster.
                 start=latest,
                 weights=weights,
+                covariates=self._covariate_values(window_matches),
             )
             week = table.iloc[begin:end]
             home, away = latest.expected_goals(
-                week["home_team"].tolist(), week["away_team"].tolist()
+                week["home_team"].tolist(),
+                week["away_team"].tolist(),
+                *(self._covariate_values(week) or (None, None)),
             )
             expected[begin:end, :2] = np.column_stack([home, away])
             expected[begin:end, 2:] = self._week_extras(latest, window_matches, weights)
