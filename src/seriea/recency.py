@@ -21,7 +21,8 @@ With a half-life of one year, a match played today counts 1, one played a
 year ago counts 0.5, two years ago 0.25, three years ago 0.125, and so on: old
 matches are never thrown away, they just count less and less. This is the
 same exponential decay used by Dixon and Coles (1997) in their classic model
-of football scores, which phase 6 of this project will implement.
+of football scores, which phase 6 of this project implements
+(:mod:`seriea.models.dixon_coles`).
 
 The age is measured from a *reference date*, normally the date of the most
 recent training match. A match later than the reference date has no place in
