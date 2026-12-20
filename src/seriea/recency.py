@@ -96,3 +96,26 @@ def decay_weights(
         return np.ones(len(ages))
     weights: np.ndarray = 0.5 ** (ages / half_life_days)
     return weights
+
+
+def check_weights(weights: np.ndarray | None, count: int) -> np.ndarray:
+    """Return the weights as numbers, or equal weights if there are none; refuse unusable ones.
+
+    Every fit that accepts weights (the ordered logit of the Elo model, the
+    Poisson strengths) checks them here, so they all follow the same rules.
+
+    Raises:
+        ValueError: If there is not one weight per match, if a weight is
+            negative or missing, or if they are all zero, which would leave
+            nothing to learn from.
+    """
+    if weights is None:
+        return np.ones(count)
+    weights = np.asarray(weights, dtype=float)
+    if weights.shape != (count,):
+        raise ValueError(f"Need one weight per match: got {weights.size} for {count} matches")
+    if not np.isfinite(weights).all() or (weights < 0).any():
+        raise ValueError("Every weight must be a finite number, zero or more")
+    if not weights.sum() > 0:
+        raise ValueError("At least one match needs a weight above zero")
+    return weights
