@@ -33,7 +33,10 @@ Three commands run the search, one grid each, all on the same engine
   at once, keeps the search fast; it is reasonable because the options only
   change how the model is fitted, not the ratings themselves;
 * ``seriea tune-poisson`` for the Poisson model (:data:`POISSON_GRID`), whose
-  winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`.
+  winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`;
+* ``seriea tune-dixon-coles`` for the Dixon-Coles model
+  (:data:`DIXON_COLES_GRID`), which shares the Poisson model's settings and
+  adds the half-life of the time-decay weights to the search.
 
 The results are recorded in ``docs/ratings.md`` and ``docs/goals.md``.
 """
@@ -104,6 +107,34 @@ Windows of one to three years (548 days is a year and a half); ridges from
 a light pull, worth about one goal of evidence, to a strong one worth
 thirty."""
 
+DIXON_COLES_GRID: Mapping[str, Sequence[float]] = {
+    "window_days": (1460, 2920, 4380, 5840),
+    "ridge": (1, 3, 10),
+    "half_life_days": (270, 365, 540, math.inf),
+}
+"""The values tried for the Dixon-Coles model: 4 x 3 x 4 = 48 combinations.
+
+They are the outcome of three searches, each moving past the edges of the
+one before, as the tuning rule requires (the numbers are in
+``docs/goals.md``):
+
+1. windows of 730 to 1460 days, ridges of 3 to 30, half-lives of 180 to 730
+   days or none: won by 1460 days, ridge 3, half-life 365, at the edge of
+   the grid for the window and the ridge;
+2. windows of 1095 to 2920 days, ridges of 1 to 10, half-lives of 270 to 540
+   days or none: won by 2920 days, ridge 3, half-life 365, still at the edge
+   for the window;
+3. windows of 2920, 4380 and 5840 days with ridge 3 and half-life 365:
+   4380 and 5840 days score the same to the fifth decimal, slightly better
+   than 2920. With a half-life of a year, matches older than twelve years
+   count less than 0.03%: the window has stopped mattering, and the decay
+   decides how much the past counts.
+
+Infinity, no decay, stays in the grid for comparison."""
+
+GOALS_SETTINGS = frozenset({"window_days", "ridge", "half_life_days"})
+"""The settings shared by the Poisson and Dixon-Coles models."""
+
 MODEL_OPTIONS: tuple[str, ...] = ("seasons", "half_life_days")
 """The options of :class:`~seriea.models.elo.EloModel` that a grid may vary,
 besides the rating settings of :class:`~seriea.ratings.elo.EloSettings`."""
@@ -161,24 +192,36 @@ def tune_poisson(
     matches: pd.DataFrame,
     seasons: Sequence[Season],
     grid: Mapping[str, Sequence[float]] = POISSON_GRID,
+    model: type[PoissonModel] = PoissonModel,
 ) -> pd.DataFrame:
-    """Backtest the Poisson model with every combination of settings in ``grid``.
+    """Backtest a goals model with every combination of settings in ``grid``.
 
     The same as :func:`tune_elo`, for the settings of
-    :class:`~seriea.models.poisson.PoissonModel`: ``window_days`` and ``ridge``.
+    :class:`~seriea.models.poisson.PoissonModel` (:data:`GOALS_SETTINGS`),
+    which its variants such as
+    :class:`~seriea.models.dixon_coles.DixonColesModel` share.
+
+    Args:
+        matches: The full match table, sorted by date.
+        seasons: The seasons on which to score each combination.
+        grid: For each setting to vary, the values to try. A half-life of
+            ``math.inf`` means no decay.
+        model: Which goals model to tune.
 
     Raises:
         ValueError: If the grid names a setting that does not exist.
     """
-    _check_grid(grid, {"window_days", "ridge"}, "Poisson")
+    # The settings belong to the whole Poisson family, hence the name.
+    _check_grid(grid, set(GOALS_SETTINGS), "Poisson")
 
     def build(chosen: Mapping[str, float]) -> Model:
-        defaults = PoissonModel()
-        return PoissonModel(
+        defaults = model()
+        return model(
             # A window is a whole number of days, even if the grid stores it
             # alongside decimal settings.
             window_days=int(chosen.get("window_days", defaults.window_days)),
             ridge=chosen.get("ridge", defaults.ridge),
+            half_life_days=chosen.get("half_life_days", defaults.half_life_days),
         )
 
     return grid_search(matches, seasons, grid, build)
@@ -233,10 +276,14 @@ def grid_search(
     return table
 
 
-def poisson_defaults() -> dict[str, float | None]:
-    """The value of every tunable setting in a default :class:`PoissonModel`."""
-    model = PoissonModel()
-    return {"window_days": model.window_days, "ridge": model.ridge}
+def goals_defaults(model: type[PoissonModel] = PoissonModel) -> dict[str, float | None]:
+    """The value of every tunable setting in a default goals model of class ``model``."""
+    defaults = model()
+    return {
+        "window_days": defaults.window_days,
+        "ridge": defaults.ridge,
+        "half_life_days": defaults.half_life_days,
+    }
 
 
 def elo_defaults() -> dict[str, float | None]:
@@ -254,7 +301,7 @@ def rank_of_defaults(table: pd.DataFrame, defaults: Mapping[str, float | None]) 
     Args:
         table: The ranked combinations.
         defaults: The value of each setting in use, such as
-            :func:`elo_defaults` or :func:`poisson_defaults`.
+            :func:`elo_defaults` or :func:`goals_defaults`.
 
     Returns:
         The rank of the row whose every setting matches ``defaults``, or

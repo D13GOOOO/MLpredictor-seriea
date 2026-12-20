@@ -9,6 +9,7 @@ import pytest
 
 from seriea import cli
 from seriea.evaluation.tuning import RECENCY_GRID
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league
 
@@ -25,7 +26,11 @@ def test_evaluate_prints_the_comparison(
     assert "2011-12 to 2012-13: 60 matches forecast by every model" in output
     for expected in ("bookmakers (avg)", "elo", "poisson", "frequencies", "uniform", "Calibration"):
         assert expected in output
+    assert "Calibration of the dixon-coles model" in output
     assert "More than 2.5 goals" in output
+    # The goals models are compared with the bookmakers on over/under too.
+    over_under = output.split("More than 2.5 goals")[1]
+    assert "dixon-coles" in over_under
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(
@@ -86,4 +91,25 @@ def test_tune_poisson_ranks_windows_and_ridges(
 
     output = capsys.readouterr().out
     assert "window_days" in output
+    assert "The current defaults rank" in output
+
+
+def test_tune_dixon_coles_ranks_its_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-dixon-coles`` searches the Dixon-Coles settings, half-life included."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    defaults = DixonColesModel()
+    grid = {
+        "window_days": (defaults.window_days,),
+        "ridge": (defaults.ridge,),
+        "half_life_days": (180.0, defaults.half_life_days or float("inf")),
+    }
+    monkeypatch.setattr(cli, "DIXON_COLES_GRID", grid)
+
+    assert cli.main(["tune-dixon-coles", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Dixon-Coles" in output
+    assert "half_life_days" in output
     assert "The current defaults rank" in output

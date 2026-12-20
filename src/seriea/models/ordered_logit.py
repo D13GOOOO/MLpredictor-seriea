@@ -46,6 +46,8 @@ import numpy as np
 from scipy.optimize import minimize
 from scipy.special import expit, logit
 
+from seriea.recency import check_weights
+
 
 @dataclass(frozen=True)
 class OrderedLogit:
@@ -92,26 +94,6 @@ def _mean_log_loss(
     return float(np.average(-np.log(np.maximum(given_to_result, 1e-15)), weights=weights))
 
 
-def _check_weights(weights: np.ndarray | None, count: int) -> np.ndarray:
-    """Return the weights as numbers, or equal weights if there are none; refuse unusable ones.
-
-    Raises:
-        ValueError: If there is not one weight per match, if a weight is
-            negative or missing, or if they are all zero, which would leave
-            nothing to learn from.
-    """
-    if weights is None:
-        return np.ones(count)
-    weights = np.asarray(weights, dtype=float)
-    if weights.shape != (count,):
-        raise ValueError(f"Need one weight per match: got {weights.size} for {count} matches")
-    if not np.isfinite(weights).all() or (weights < 0).any():
-        raise ValueError("Every weight must be a finite number, zero or more")
-    if not weights.sum() > 0:
-        raise ValueError("At least one match needs a weight above zero")
-    return weights
-
-
 def fit_ordered_logit(
     gap: np.ndarray, outcomes: np.ndarray, weights: np.ndarray | None = None
 ) -> OrderedLogit:
@@ -132,7 +114,7 @@ def fit_ordered_logit(
 
     Raises:
         ValueError: If there are no matches, the inputs do not line up, or the
-            weights are unusable (see :func:`_check_weights`).
+            weights are unusable (see :func:`~seriea.recency.check_weights`).
         RuntimeError: If the optimiser fails to converge, which with this
             well-behaved problem would point to broken input data.
     """
@@ -142,7 +124,7 @@ def fit_ordered_logit(
         raise ValueError("Need the same, non-zero number of gaps and outcomes")
     if not np.isfinite(gap).all():
         raise ValueError("The strength gaps must all be finite numbers")
-    weights = _check_weights(weights, len(gap))
+    weights = check_weights(weights, len(gap))
 
     # Start the search from a sensible place: no effect of the gap (slope 0)
     # and thresholds that reproduce the (weighted) share of away wins and

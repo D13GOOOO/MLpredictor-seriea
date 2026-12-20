@@ -18,6 +18,7 @@ Examples::
     seriea tune-elo                   # search the best Elo settings (about a minute)
     seriea tune-recency               # search how fast old matches should fade
     seriea tune-poisson               # search the Poisson model's window and ridge
+    seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -39,6 +40,7 @@ from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
+from seriea.evaluation import holdout
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
 from seriea.evaluation.report import (
@@ -49,12 +51,13 @@ from seriea.evaluation.report import (
 )
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
+    DIXON_COLES_GRID,
     POISSON_GRID,
     RECENCY_GRID,
     TEST_SEASONS_START,
     TUNING_SEASONS,
     elo_defaults,
-    poisson_defaults,
+    goals_defaults,
     rank_of_defaults,
     tune_elo,
     tune_poisson,
@@ -66,6 +69,7 @@ from seriea.models.bookmakers import (
     BookmakerModel,
     implied_over_probability,
 )
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
@@ -142,6 +146,25 @@ def _print_table(table: pd.DataFrame, decimals: int = 4) -> None:
         print(table.round(decimals))
 
 
+def _load_unsealed_matches() -> pd.DataFrame:
+    """Load the match table without the sealed matches, saying how many were left out.
+
+    Every command that evaluates or tunes models starts here, so that the
+    sealed final check (see :mod:`seriea.evaluation.holdout`) cannot be
+    looked at by accident.
+    """
+    matches = load_matches()
+    unsealed = holdout.seal(matches)
+    left_out = len(matches) - len(unsealed)
+    if left_out:
+        start = holdout.HOLDOUT_START
+        print(
+            f"{left_out} matches from {start.day} {start:%B %Y} onwards are sealed "
+            "for the final check and left out.\n"
+        )
+    return unsealed
+
+
 def _latest_season(matches: pd.DataFrame) -> Season:
     """The season of the most recent match in the table."""
     return Season.parse(str(matches["season"].iloc[-1]))
@@ -151,17 +174,19 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model, the Poisson model and the bookmakers. Each is trained only on
-    the seasons before the one it forecasts, or for the Poisson model on the
-    weeks before (see :mod:`seriea.evaluation.backtest`). Four tables follow:
-    the overall comparison, the RPS season by season, the calibration of the
-    Elo and Poisson models, and the Poisson model's forecasts of more than 2.5
-    goals against the bookmakers' over/under odds.
+    Elo model, the two goals models (Poisson and Dixon-Coles) and the
+    bookmakers. Each is trained only on the seasons before the one it
+    forecasts, or for the goals models on the weeks before (see
+    :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
+    comparison, the RPS season by season, the calibration of the Elo and goals
+    models, and the goals models' forecasts of more than 2.5 goals against the
+    bookmakers' over/under odds. It takes about a minute on the full table.
     """
-    matches = load_matches()
+    matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    models = [UniformModel(), FrequencyModel(), EloModel(), PoissonModel(), bookmakers]
+    goals_models = [PoissonModel(), DixonColesModel()]
+    models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
     common = common_matches(forecasts)
@@ -174,20 +199,20 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
     print("\nRanked probability score by season:\n")
     _print_table(scores_by_season(forecasts, matches))
-    for name in ("elo", "poisson"):
+    for name in ("elo", *(model.name for model in goals_models)):
         print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
         _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
 
-    # The Poisson model forecasts goals too. Its pre-match expected goals are
+    # The goals models forecast goals too. Their pre-match expected goals are
     # recomputed here (the backtest keeps only the result forecasts); they use
     # no later match, exactly as in the backtest.
     test = matches.loc[common]
     over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
     over = {
-        "poisson": over_forecast(PoissonModel().add_features(matches).loc[common]),
-        f"bookmakers ({over_source})": implied_over_probability(test, over_source),
+        model.name: over_forecast(model.add_features(matches).loc[common]) for model in goals_models
     }
-    print("\nMore than 2.5 goals: the Poisson model against the over/under odds:\n")
+    over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
+    print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
     return 0
 
@@ -205,7 +230,7 @@ def _run_tuning(
     the grid contains them: a default far from the top would be worth
     changing.
     """
-    matches = load_matches()
+    matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last)
     print(f"Backtesting the {model} model on {seasons[0]} to {seasons[-1]} with every setting...\n")
     table = search(matches, seasons)
@@ -253,8 +278,24 @@ def cmd_tune_poisson(args: argparse.Namespace) -> int:
     return _run_tuning(
         args,
         lambda matches, seasons: tune_poisson(matches, seasons, POISSON_GRID),
-        poisson_defaults(),
+        goals_defaults(PoissonModel),
         "Poisson",
+    )
+
+
+def cmd_tune_dixon_coles(args: argparse.Namespace) -> int:
+    """``seriea tune-dixon-coles``: try many windows, ridges and half-lives for Dixon-Coles.
+
+    Each combination takes about fifteen seconds, so the whole grid about ten
+    minutes.
+    """
+    return _run_tuning(
+        args,
+        lambda matches, seasons: tune_poisson(
+            matches, seasons, DIXON_COLES_GRID, model=DixonColesModel
+        ),
+        goals_defaults(DixonColesModel),
+        "Dixon-Coles",
     )
 
 
@@ -325,6 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("tune-elo", "search the best Elo settings on past seasons", cmd_tune_elo),
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
+        ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
     )
     for name, help_text, handler in tuning_commands:
         tune = commands.add_parser(name, help=help_text)

@@ -15,7 +15,13 @@ import pytest
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.metrics import score_forecast
 from seriea.models.baselines import UniformModel
-from seriea.models.poisson import GOAL_COLUMNS, PoissonModel, fit_poisson, over_forecast
+from seriea.models.poisson import (
+    GOAL_COLUMNS,
+    PoissonModel,
+    TeamStrengths,
+    fit_poisson,
+    over_forecast,
+)
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -131,6 +137,49 @@ def test_a_warm_start_changes_the_speed_not_the_result() -> None:
         assert warm.attack[team] == pytest.approx(cold.attack[team], abs=1e-4)
         assert warm.defence[team] == pytest.approx(cold.defence[team], abs=1e-4)
     assert warm.home_advantage == pytest.approx(cold.home_advantage, abs=1e-4)
+
+
+def _strength_values(strengths: TeamStrengths) -> list[float]:
+    """Every fitted number of a fit, in a fixed order, so two fits compare in one assertion."""
+    values = [strengths.home_advantage, strengths.intercept]
+    for team in TEAMS:
+        values += [strengths.attack[team], strengths.defence[team]]
+    return values
+
+
+def test_weight_two_counts_a_match_twice() -> None:
+    """A weight of 2 has the same effect as having the match twice; weights of 1 change nothing."""
+    matches = _simulated_matches(rounds=5, seed=8)
+    weights = np.where(np.arange(len(matches)) < 20, 2.0, 1.0)
+
+    weighted = fit_poisson(matches, ridge=2.0, weights=weights)
+    duplicated = fit_poisson(pd.concat([matches, matches.iloc[:20]]), ridge=2.0)
+    plain = fit_poisson(matches, ridge=2.0)
+    ones = fit_poisson(matches, ridge=2.0, weights=np.ones(len(matches)))
+
+    assert _strength_values(weighted) == pytest.approx(_strength_values(duplicated), abs=1e-4)
+    assert _strength_values(ones) == pytest.approx(_strength_values(plain), abs=1e-4)
+
+
+def test_weight_zero_ignores_a_match() -> None:
+    """A weight of 0 has the same effect as leaving the match out."""
+    matches = _simulated_matches(rounds=5, seed=9)
+    weights = np.where(np.arange(len(matches)) < 24, 0.0, 1.0)
+
+    weighted = fit_poisson(matches, ridge=2.0, weights=weights)
+    dropped = fit_poisson(matches.iloc[24:], ridge=2.0)
+
+    assert _strength_values(weighted) == pytest.approx(_strength_values(dropped), abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [np.ones(5), np.full(12, -1.0), np.full(12, np.nan), np.zeros(12)],
+)
+def test_fit_rejects_bad_weights(weights: np.ndarray) -> None:
+    """One finite, non-negative weight per match, not all of them zero."""
+    with pytest.raises(ValueError, match="weight"):
+        fit_poisson(_simulated_matches(rounds=1, seed=10), weights=weights)
 
 
 def test_fit_rejects_a_meaningless_ridge() -> None:
@@ -258,3 +307,49 @@ def test_over_forecast_follows_the_expected_goals() -> None:
     assert over.iloc[0] == pytest.approx(1 - 5 * np.exp(-2), abs=1e-6)  # 2 goals expected in all
     assert over.iloc[1] > over.iloc[0]
     assert np.isnan(over.iloc[2])
+
+
+def _home_edge_in_last_season(model: PoissonModel, matches: pd.DataFrame) -> float:
+    """The average home advantage the model applies in the last season, on the log scale.
+
+    For every match, log(home goals expected / away goals expected) is the
+    home advantage plus the strength difference of the two teams; averaged
+    over a whole season, in which every pairing is played both ways, the
+    strength differences cancel out and the home advantage is what remains.
+    """
+    table = model.add_features(matches)
+    last = table[table["season"] == table["season"].iloc[-1]]
+    return float(np.log(last["home_goals_expected"] / last["away_goals_expected"]).mean())
+
+
+def test_decay_follows_a_fading_home_advantage() -> None:
+    """With old matches fading, the model notices that the home advantage has gone.
+
+    The same scenario as for the Elo model in phase 4: a large home advantage
+    for six seasons, none in the last two. With a window long enough to see
+    all eight seasons, the model without decay keeps much of the old
+    advantage; with a short half-life, it drops most of it.
+    """
+    matches = synthetic_league(seasons=8, teams=8, seed=5, home_advantage=[0.6] * 6 + [0.0] * 2)
+
+    equal = _home_edge_in_last_season(PoissonModel(window_days=4000), matches)
+    decayed = _home_edge_in_last_season(PoissonModel(window_days=4000, half_life_days=120), matches)
+
+    assert equal > 0.3
+    assert decayed < equal - 0.15
+
+
+def test_a_very_long_half_life_changes_nothing() -> None:
+    """A half-life of centuries weighs every match the same, like no decay at all."""
+    matches = synthetic_league(seasons=2)
+
+    plain = PoissonModel().add_features(matches)[GOAL_COLUMNS]
+    long_memory = PoissonModel(half_life_days=1e7).add_features(matches)[GOAL_COLUMNS]
+
+    pd.testing.assert_frame_equal(plain, long_memory, atol=1e-4)
+
+
+def test_poisson_model_refuses_a_meaningless_half_life() -> None:
+    """The half-life is checked when the model is created, like the other settings."""
+    with pytest.raises(ValueError, match="half-life"):
+        PoissonModel(half_life_days=-1)

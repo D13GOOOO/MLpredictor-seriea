@@ -177,6 +177,7 @@ def synthetic_league(
     teams: int = 6,
     seed: int = 0,
     home_advantage: float | Sequence[float] = 0.3,
+    rho: float = 0.0,
 ) -> pd.DataFrame:
     """Build a made-up league in the format of the match table, for testing models.
 
@@ -197,6 +198,12 @@ def synthetic_league(
     log scale (0.3 means about 35% more goals at home). A list gives one value
     per season, to imitate a league whose home advantage changes over time,
     as that of Serie A did.
+
+    ``rho`` adds the Dixon-Coles dependence between low scores (see
+    ``seriea.models.scores``): with a negative value, 0-0 and 1-1 become more
+    common and 1-0 and 0-1 less, as in real football. With the default of 0
+    the goals of the two sides are independent, and drawn exactly as before
+    the option existed, so older tests keep their data.
 
     The same ``seed`` always gives the same league, so tests are repeatable.
     """
@@ -220,13 +227,22 @@ def synthetic_league(
         for number, (home, away) in enumerate(pairs):
             home_average = np.exp(boost + strengths[home] - strengths[away])
             away_average = np.exp(strengths[away] - strengths[home])
-            home_goals, away_goals = int(rng.poisson(home_average)), int(rng.poisson(away_average))
-
             # Exact result probabilities: the chance of every scoreline, from
             # 0-0 to 10-10, added up by who won.
             scorelines = np.outer(
                 poisson.pmf(goals, home_average), poisson.pmf(goals, away_average)
             )
+            if rho == 0.0:
+                home_goals = int(rng.poisson(home_average))
+                away_goals = int(rng.poisson(away_average))
+            else:
+                scorelines[0, 0] *= 1 - home_average * away_average * rho
+                scorelines[0, 1] *= 1 + home_average * rho
+                scorelines[1, 0] *= 1 + away_average * rho
+                scorelines[1, 1] *= 1 - rho
+                scorelines /= scorelines.sum()
+                drawn = rng.choice(scorelines.size, p=scorelines.ravel())
+                home_goals, away_goals = (int(value) for value in divmod(drawn, len(goals)))
             p_home, p_draw = np.tril(scorelines, -1).sum(), np.trace(scorelines)
             p_away = np.triu(scorelines, 1).sum()
             p_over = scorelines[np.add.outer(goals, goals) > 2.5].sum()

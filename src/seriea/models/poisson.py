@@ -66,6 +66,7 @@ from scipy.optimize import minimize
 from seriea.evaluation.backtest import Model
 from seriea.forecasts import make_forecast
 from seriea.models.scores import over_probability, result_probabilities, score_probabilities
+from seriea.recency import check_half_life, check_weights, decay_weights
 
 GOAL_COLUMNS: list[str] = ["home_goals_expected", "away_goals_expected"]
 """The columns that :meth:`PoissonModel.add_features` adds to the match table:
@@ -137,6 +138,7 @@ def fit_poisson(
     ridge: float = 1.0,
     prior: Mapping[str, tuple[float, float]] | None = None,
     start: TeamStrengths | None = None,
+    weights: np.ndarray | None = None,
 ) -> TeamStrengths:
     """Fit attack and defence strengths on past matches.
 
@@ -154,6 +156,12 @@ def fit_poisson(
         start: An earlier fit to start the search from, such as last week's.
             It only makes the search faster: the answer is the same. Teams
             it does not know start from their prior.
+        weights: How much each match counts, such as the time-decay weights
+            of :func:`seriea.recency.decay_weights`; every match counts 1 if
+            omitted. Unlike in a fit without a prior, their size matters, not
+            only their proportions: a match with weight 0.5 is half the
+            evidence of a full match, so the prior weighs relatively more
+            when old matches fade.
 
     Returns:
         The fitted strengths.
@@ -166,6 +174,7 @@ def fit_poisson(
     if not ridge > 0:
         raise ValueError(f"The ridge must be a positive number, not {ridge}")
     home_teams, away_teams, home_goals, away_goals = _match_arrays(matches)
+    weights = check_weights(weights, len(matches))
     prior = prior or {}
 
     # Number the teams 0, 1, 2... in alphabetical order, so that their
@@ -197,14 +206,16 @@ def fit_poisson(
 
         attack_gap, defence_gap = attack - prior_attack, defence - prior_defence
         value = (
-            np.sum(home_mean - home_goals * home_log_mean)
-            + np.sum(away_mean - away_goals * away_log_mean)
+            np.sum(weights * (home_mean - home_goals * home_log_mean))
+            + np.sum(weights * (away_mean - away_goals * away_log_mean))
             + 0.5 * ridge * (np.sum(attack_gap**2) + np.sum(defence_gap**2))
         )
 
         # Derivative of each match's term with respect to its log-mean: the
-        # expected minus the actual goals. np.bincount adds these up team by team.
-        home_residual, away_residual = home_mean - home_goals, away_mean - away_goals
+        # expected minus the actual goals, times the match's weight.
+        # np.bincount adds these up team by team.
+        home_residual = weights * (home_mean - home_goals)
+        away_residual = weights * (away_mean - away_goals)
         gradient = np.concatenate(
             [
                 [home_residual.sum() + away_residual.sum(), home_residual.sum()],
@@ -271,6 +282,9 @@ class PoissonModel(Model):
             follows changes faster.
         ridge: How hard strengths are pulled towards their prior (see
             :func:`fit_poisson`).
+        half_life_days: After how many days a match counts half as much in
+            the weekly fits (see :mod:`seriea.recency`); ``None``, the
+            default, gives every match of the window the same weight.
 
     The defaults, a two-year window and a ridge of 10, won the search of
     ``seriea tune-poisson`` on the tuning seasons 2005-06 to 2014-15 (see
@@ -282,18 +296,26 @@ class PoissonModel(Model):
 
     name = "poisson"
 
-    def __init__(self, window_days: int = 730, ridge: float = 10.0) -> None:
+    extra_columns: tuple[str, ...] = ()
+    """Columns besides the expected goals that a variant of the model computes
+    every week (see :meth:`_week_extras`); none for the plain Poisson model."""
+
+    def __init__(
+        self, window_days: int = 730, ridge: float = 10.0, half_life_days: float | None = None
+    ) -> None:
         if not window_days > 0:
             raise ValueError(f"The window must be a positive number of days, not {window_days}")
         if not ridge > 0:
             raise ValueError(f"The ridge must be a positive number, not {ridge}")
+        check_half_life(half_life_days)
         self.window_days = window_days
         self.ridge = ridge
+        self.half_life_days = half_life_days
 
     def add_features(self, matches: pd.DataFrame) -> pd.DataFrame:
         """Add the pre-match expected goals of both sides (replacing them if already there)."""
-        table = matches.drop(columns=GOAL_COLUMNS, errors="ignore")
-        return table.join(self._expected_goals(table))
+        table = matches.drop(columns=[*GOAL_COLUMNS, *self.extra_columns], errors="ignore")
+        return table.join(self._weekly_features(table))
 
     def fit(self, train: pd.DataFrame) -> None:
         """Nothing to learn here: the strengths are refitted every week in :meth:`add_features`.
@@ -308,18 +330,43 @@ class PoissonModel(Model):
         Matches with no expected goals (those of the very first week of the
         table, which has no history to learn from) get an empty forecast row.
         """
-        known = test[GOAL_COLUMNS].notna().all(axis=1).to_numpy()
+        known = test[[*GOAL_COLUMNS, *self.extra_columns]].notna().all(axis=1).to_numpy()
         probabilities = np.full((len(test), 3), np.nan)
         if known.any():
-            means = test.loc[known, GOAL_COLUMNS].to_numpy(dtype=float)
-            scores = score_probabilities(means[:, 0], means[:, 1])
-            probabilities[known] = result_probabilities(scores)
+            probabilities[known] = result_probabilities(self._score_tables(test[known]))
         return make_forecast(test.index, probabilities)
 
-    def _expected_goals(self, table: pd.DataFrame) -> pd.DataFrame:
+    def _score_tables(self, test: pd.DataFrame) -> np.ndarray:
+        """The probability of every score of each match, from its pre-match features.
+
+        This and :meth:`_week_extras` are the two places where a variant of
+        the model (such as :class:`~seriea.models.dixon_coles.DixonColesModel`)
+        differs; the weekly walk through the table is shared. In design
+        pattern terms, this class is a *template method*.
+        """
+        means = test[GOAL_COLUMNS].to_numpy(dtype=float)
+        return score_probabilities(means[:, 0], means[:, 1])
+
+    def _week_extras(
+        self,
+        strengths: TeamStrengths,
+        window: pd.DataFrame,
+        weights: np.ndarray | None,
+    ) -> tuple[float, ...]:
+        """Values of the :attr:`extra_columns` for one week, from that week's fit.
+
+        Args:
+            strengths: The strengths just fitted.
+            window: The matches they were fitted on.
+            weights: The weights of those matches (``None``: all equal).
+        """
+        return ()
+
+    def _weekly_features(self, table: pd.DataFrame) -> pd.DataFrame:
         """Walk through the table week by week, refitting the strengths before each week.
 
-        Returns a table with the :data:`GOAL_COLUMNS`, one row per match.
+        Returns a table with the :data:`GOAL_COLUMNS` and the
+        :attr:`extra_columns`, one row per match.
 
         Raises:
             ValueError: If the matches are not sorted by date.
@@ -343,7 +390,7 @@ class PoissonModel(Model):
         previous_season = dict(zip(seasons[1:], seasons[:-1], strict=True))
 
         window = np.timedelta64(self.window_days, "D")
-        expected = np.full((len(table), 2), np.nan)
+        expected = np.full((len(table), 2 + len(self.extra_columns)), np.nan)
         latest: TeamStrengths | None = None
         prior: dict[str, tuple[float, float]] = {}
         current_season = None
@@ -371,22 +418,32 @@ class PoissonModel(Model):
             last = int(np.searchsorted(date_values, start, side="left"))
             if last == first:
                 continue  # nothing to learn from yet
+            window_matches = table.iloc[first:last]
+            # Ages are counted from the start of the week being forecast.
+            weights = (
+                None
+                if self.half_life_days is None
+                else decay_weights(window_matches["date"], pd.Timestamp(start), self.half_life_days)
+            )
             latest = fit_poisson(
-                table.iloc[first:last],
+                window_matches,
                 teams=teams_by_season[season],
                 ridge=self.ridge,
                 prior=prior,
                 # Last week's strengths are nearly right: starting from them
                 # makes each weekly fit several times faster.
                 start=latest,
+                weights=weights,
             )
             week = table.iloc[begin:end]
             home, away = latest.expected_goals(
                 week["home_team"].tolist(), week["away_team"].tolist()
             )
-            expected[begin:end] = np.column_stack([home, away])
+            expected[begin:end, :2] = np.column_stack([home, away])
+            expected[begin:end, 2:] = self._week_extras(latest, window_matches, weights)
 
-        return pd.DataFrame(expected, index=table.index, columns=GOAL_COLUMNS)
+        columns = [*GOAL_COLUMNS, *self.extra_columns]
+        return pd.DataFrame(expected, index=table.index, columns=columns)
 
 
 def over_forecast(table: pd.DataFrame, line: float = 2.5) -> pd.Series:

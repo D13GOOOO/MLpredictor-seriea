@@ -9,10 +9,10 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 to 5 of 17 complete: the data foundation, historical xG, Elo
-> ratings, the evaluation framework, time-decay weighting and the Poisson goals
-> model. See the [architecture](#architecture), the [roadmap](#roadmap) and the
-> [first results](#results-so-far).
+> **Status:** phases 1 to 6 of 17 complete: the data foundation, historical xG, Elo
+> ratings, the evaluation framework, time-decay weighting, the Poisson goals
+> model and Dixon–Coles. See the [architecture](#architecture), the
+> [roadmap](#roadmap) and the [first results](#results-so-far).
 
 ## Quick start
 
@@ -26,13 +26,14 @@ python -m venv .venv
 pip install --require-hashes -r requirements-dev.txt
 pip install --no-deps -e .
 
-seriea update        # download every Serie A season since 1993-94 (about a minute the first time)
-seriea info          # season-by-season overview of what was downloaded
-seriea ratings       # current Elo ratings of the teams
-seriea evaluate      # backtest the models on 2015-16 onwards and compare them with the bookmakers
-seriea tune-elo      # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
-seriea tune-recency  # search how fast old matches should fade, on the same seasons
-seriea tune-poisson  # search the Poisson model's window and ridge (a few minutes)
+seriea update            # download every Serie A season since 1993-94 (about a minute the first time)
+seriea info              # season-by-season overview of what was downloaded
+seriea ratings           # current Elo ratings of the teams
+seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
+seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
+seriea tune-recency      # search how fast old matches should fade, on the same seasons
+seriea tune-poisson      # search the Poisson model's window and ridge (a few minutes)
+seriea tune-dixon-coles  # the same for Dixon–Coles, half-life included (about 20 minutes)
 ```
 
 From Python or a notebook:
@@ -85,19 +86,20 @@ flowchart TB
         BASE["Baselines<br/>uniform · frequencies"]
         BOOK["Bookmakers<br/>implied probabilities"]
         OL["Elo + ordered logit<br/>maximum likelihood"]
-        POI["Poisson GLM<br/>attack · defence<br/>ridge prior · weekly refits"]
-        DC["Dixon–Coles · xG<br/>phases 6–7"]
+        POI["Poisson GLM<br/>attack · defence<br/>ridge prior · time decay<br/>weekly refits"]
+        DC["Dixon–Coles<br/>low-score correction<br/>ρ by maximum likelihood"]
+        XG["xG-based strengths<br/>phase 7"]
         ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 9"]
         ENS["Ensemble and<br/>recalibration<br/>phase 10"]
-        BASE ~~~ BOOK ~~~ OL ~~~ POI
-        DC ~~~ ML ~~~ ENS
+        BASE ~~~ BOOK ~~~ OL ~~~ POI ~~~ DC
+        XG ~~~ ML ~~~ ENS
     end
 
     subgraph EVAL["⑤ Evaluation"]
         direction LR
         WF["Walk-forward backtest<br/>outcomes hidden"]
         SC["Proper scoring rules<br/>RPS · log loss · Brier<br/>calibration"]
-        TUNE["Grid search<br/>tuning 2005–15<br/>testing 2015→"]
+        TUNE["Grid search<br/>tuning 2005–15<br/>testing 2015→<br/>sealed from 2027"]
         WF ~~~ SC ~~~ TUNE
     end
 
@@ -135,8 +137,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,BASE,BOOK,OL,POI,WF,SC,TUNE,CLI,K1 done
-    class FX,FT,DC,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,BASE,BOOK,OL,POI,DC,WF,SC,TUNE,CLI,K1 done
+    class FX,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -308,7 +310,7 @@ something a unit test can decide; they follow the tuning protocol above. The
 details are in [docs/development.md](docs/development.md#workflow).
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'git0': '#2563eb', 'git1': '#d97706', 'git2': '#059669', 'gitBranchLabel0': '#ffffff', 'gitBranchLabel1': '#ffffff', 'gitBranchLabel2': '#ffffff', 'commitLabelColor': '#0f172a', 'commitLabelBackground': '#f1f5f9'}, 'gitGraph': {'mainBranchName': 'master', 'rotateCommitLabel': true}} }%%
+%%{init: {'theme': 'base', 'themeVariables': {'git0': '#2563eb', 'git1': '#d97706', 'git2': '#059669', 'git3': '#7c3aed', 'gitBranchLabel0': '#ffffff', 'gitBranchLabel1': '#ffffff', 'gitBranchLabel2': '#ffffff', 'gitBranchLabel3': '#ffffff', 'commitLabelColor': '#0f172a', 'commitLabelBackground': '#f1f5f9'}, 'gitGraph': {'mainBranchName': 'master', 'rotateCommitLabel': true}} }%%
 gitGraph
     commit id: "phases 1–3"
     branch feature/phase-4-recency
@@ -332,6 +334,17 @@ gitGraph
     commit id: "docs: architecture"
     checkout master
     merge feature/phase-5-poisson id: "PR #2"
+    branch feature/phase-6-dixon-coles
+    checkout feature/phase-6-dixon-coles
+    commit id: "test: sealed check" type: REVERSE
+    commit id: "feat: sealed check"
+    commit id: "test: decay in Poisson" type: REVERSE
+    commit id: "feat: decay in Poisson"
+    commit id: "test: Dixon–Coles" type: REVERSE
+    commit id: "feat: Dixon–Coles"
+    commit id: "feat: tuned half-life" type: HIGHLIGHT
+    checkout master
+    merge feature/phase-6-dixon-coles id: "PR #3"
 ```
 
 In the history, ✕ marks a *red* commit (a test that fails on purpose,
@@ -360,7 +373,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 |---|---|---|
 | 4. Recency | Give recent matches more weight than old ones when fitting, to follow changes such as the shrinking home advantage; apply it to the Elo model | ✅ Done |
 | 5. Poisson goals model | Attack and defence strength for every team, goals as Poisson counts: a model that forecasts scores, not only results | ✅ Done |
-| 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1), which should fix its shortage of draws, and the time-decay weights of phase 4 applied to the attack and defence strengths, tuned on the tuning seasons | Planned |
+| 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1), which should fix its shortage of draws, and the time-decay weights of phase 4 applied to the attack and defence strengths, tuned on the tuning seasons | ✅ Done |
 | 7. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on goals where xG is missing (most of 2025-26) | Planned |
 | 8. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs), each checked for look-ahead | Planned |
 | 9. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
@@ -391,7 +404,8 @@ results led to four adjustments:
 - **Dixon–Coles has a precise target.** The Poisson model gives draws 23.6%
   against 25.3% observed, the flaw the Dixon–Coles correction exists for;
   phase 6 also gives the Poisson strengths the time-decay weights that helped
-  Elo in phase 4.
+  Elo in phase 4. *Done: draws now 24.8%, and the decay made it the best
+  model so far.*
 - **The xG gap is planned for, not discovered.** Match xG exists for 2015-16
   to 2024-25 and from 2026-27, but only 130 of the 380 matches of 2025-26
   have it. Phase 7 must fall back on goals where xG is missing.
@@ -401,9 +415,8 @@ results led to four adjustments:
   2027 onwards** are kept out of every analysis: the final model is frozen
   first, then judged on them, once. No choice can have been influenced by
   matches that had not been played yet. A promise is not enough, so the code
-  will enforce it: excluding those matches from every evaluation and tuning
-  command by default is the first task of phase 6, before any of them is
-  played.
+  enforces it: since phase 6, every evaluation and tuning command leaves
+  those matches out by itself.
 - **A realistic target.** The bookmakers are 0.006 of RPS ahead, in every
   season. Beating them is not a credible goal; closing a good part of the gap
   with well-calibrated probabilities, which is what the season simulation
@@ -434,6 +447,7 @@ src/seriea/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface
 │   ├── report.py         models side by side, on the same matches
+│   ├── holdout.py        the sealed final check: matches from January 2027
 │   └── tuning.py         grid searches for every model's settings, on past seasons
 └── models/
     ├── baselines.py      1/3 each; historical frequencies
@@ -441,12 +455,13 @@ src/seriea/
     ├── ordered_logit.py  from one strength gap to three probabilities
     ├── elo.py            the Elo model
     ├── scores.py         from expected goals to scores, results and over/under
-    └── poisson.py        the Poisson goals model: attack and defence strengths
+    ├── poisson.py        the Poisson goals model: attack and defence strengths
+    └── dixon_coles.py    Poisson plus the correction for low scores
 tests/                offline unit tests (+ opt-in network tests)
 docs/
 ├── data.md           sources, table schema, coverage, validation
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
-├── goals.md          the Poisson goals model, its settings and its results
+├── goals.md          the goals models (Poisson, Dixon–Coles), settings and results
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse
@@ -461,6 +476,7 @@ The scores are ranked probability scores, where lower is better:
 | Model | RPS |
 |---|---|
 | Bookmakers (average odds, margin removed) | **0.1885** |
+| Dixon–Coles goals model | 0.1940 |
 | Elo model | 0.1944 |
 | Poisson goals model | 0.1956 |
 | Historical home/draw/away frequencies | 0.2315 |
@@ -477,7 +493,13 @@ like every model with independent Poisson goals, it gives draws too little
 probability, which is what Dixon–Coles corrects in phase 6. It forecasts
 goals as well, but on "more than 2.5 goals" it barely beats the historical
 average, while the bookmakers' over/under odds are clearly better. A negative
-result, reported as such. The details are in
+result, reported as such.
+
+The Dixon–Coles model of phase 6 is the best so far, but only level with Elo
+(−0.0004 ± 0.0005). Taking its two changes one at a time is instructive: the
+time-decay weights bring almost all of the gain over Poisson, while the
+correction for low scores fixes the share of draws (from 23.6% to 24.8%,
+against 25.3% observed) without moving the RPS. The details are in
 [docs/evaluation.md](docs/evaluation.md) and [docs/goals.md](docs/goals.md).
 
 ## Data sources
