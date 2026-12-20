@@ -34,6 +34,7 @@ seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (a
 seriea tune-recency      # search how fast old matches should fade, on the same seasons
 seriea tune-poisson      # search the Poisson model's window and ridge (a few minutes)
 seriea tune-dixon-coles  # the same for Dixon–Coles, half-life included (about 20 minutes)
+seriea select-context    # which context features (rest, standings, travel, weather) clearly help
 ```
 
 From Python or a notebook:
@@ -61,8 +62,9 @@ flowchart TB
         FD["football-data.co.uk<br/>results · match stats · odds"]
         IA["Internet Archive<br/>archived Understat xG"]
         FX["Fixture list<br/>phase 12"]
-        MORE["Europe · players · injuries<br/>markets · coaches<br/>phase 7"]
-        FD ~~~ IA ~~~ FX ~~~ MORE
+        WD["Wikidata · Open-Meteo<br/>stadiums · weather"]
+        MORE["Europe · players<br/>markets<br/>phases 7.3–7.5"]
+        FD ~~~ IA ~~~ WD ~~~ FX ~~~ MORE
     end
 
     subgraph DATA["② Data layer · seriea.data"]
@@ -78,8 +80,9 @@ flowchart TB
         direction LR
         ELO["Elo ratings<br/>online updates · carry-over"]
         DECAY["Time-decay weights<br/>exponential half-life"]
-        FT["Feature table<br/>form · rest · rolling xG<br/>phase 9"]
-        ELO ~~~ DECAY ~~~ FT
+        CTX["Context covariates<br/>rest · standings<br/>travel · weather<br/>fixed selection rule"]
+        FT["Feature table<br/>form · rolling xG<br/>phase 9"]
+        ELO ~~~ DECAY ~~~ CTX ~~~ FT
     end
 
     subgraph MOD["④ Models · one interface: add_features → fit → predict"]
@@ -137,8 +140,8 @@ flowchart TB
     classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
-    class FD,IA,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,BASE,BOOK,OL,POI,DC,WF,SC,TUNE,CLI,K1 done
+    class FD,IA,WD,K3 source
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,WF,SC,TUNE,CLI,K1 done
     class FX,MORE,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -175,9 +178,12 @@ interfaces nothing about how a model is fitted.
    is a function of *earlier* matches only, so there is no *data leakage*.
    **Elo ratings** are an *online learning* algorithm, updated after every
    match, with *regression to the mean* over the summer. **Time-decay
-   weights** make old matches count less, halving every *half-life*. Tests
-   enforce the rule by truncating the history and checking that nothing
-   already computed changes.
+   weights** make old matches count less, halving every *half-life*.
+   **Context covariates** (rest, standings, travel, weather) describe the
+   circumstances of a match, and enter a model only if they pass a
+   selection rule fixed in advance. Tests enforce the rule against
+   look-ahead by truncating the history and checking that nothing already
+   computed changes.
 4. **Models.** Every model implements one abstract interface, `Model`, with
    three methods: `add_features`, `fit`, `predict`. This is the *strategy
    pattern*: the backtest, the tuning and the command line work with any
@@ -408,7 +414,7 @@ pull request:
 | Sub-phase | Content |
 |---|---|
 | 7.1 Source survey ✅ | Done: [docs/sources.md](docs/sources.md). Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
-| 7.2 Context from our own data | What the match table already implies: what is at stake in the standings, the domestic schedule, coach changes (a small curated file) |
+| 7.2 Context ✅ | Done: [docs/context.md](docs/context.md). Rest days, the standings situation, the away side's travel (stadiums from Wikidata) and the weather (Open-Meteo), as covariates of the goals models, judged by a fixed rule: none of them helps enough to be kept. Coaches were left out after measuring Wikidata's coverage (35% in the tuning seasons) |
 | 7.3 European and cup matches | Fixtures and results of the UEFA competitions and the Coppa Italia: rest days, rotation risk, form in Europe |
 | 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
 | 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
@@ -465,7 +471,13 @@ src/seriea/
 │   ├── understat.py      historical xG from archived Understat pages
 │   ├── validation.py     sanity checks on the match table
 │   ├── pipeline.py       update_matches() / load_matches()
+│   ├── weather.py        the weather at each match, from Open-Meteo
 │   └── summary.py        overviews for the CLI and notebooks
+├── context/          circumstances of a match, as covariates for the goals models
+│   ├── schedule.py       rest days
+│   ├── standings.py      what each side still has to play for
+│   ├── travel.py         stadium coordinates and the away side's travel
+│   └── weather.py        rain, heat and wind
 ├── ratings/
 │   └── elo.py            Elo ratings computed from the results
 ├── evaluation/
@@ -473,6 +485,7 @@ src/seriea/
 │   ├── backtest.py       walk-forward backtest and the Model interface
 │   ├── report.py         models side by side, on the same matches
 │   ├── holdout.py        the sealed final check: matches from January 2027
+│   ├── selection.py      which context features the model keeps, by a fixed rule
 │   └── tuning.py         grid searches for every model's settings, on past seasons
 └── models/
     ├── baselines.py      1/3 each; historical frequencies
@@ -488,6 +501,7 @@ docs/
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
 ├── goals.md          the goals models (Poisson, Dixon–Coles), settings and results
 ├── sources.md        every candidate data source: coverage, terms, cost, verdict
+├── context.md        the context features, the selection rule and its verdicts
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse
@@ -525,8 +539,13 @@ The Dixon–Coles model of phase 6 is the best so far, but only level with Elo
 (−0.0004 ± 0.0005). Taking its two changes one at a time is instructive: the
 time-decay weights bring almost all of the gain over Poisson, while the
 correction for low scores fixes the share of draws (from 23.6% to 24.8%,
-against 25.3% observed) without moving the RPS. The details are in
-[docs/evaluation.md](docs/evaluation.md) and [docs/goals.md](docs/goals.md).
+against 25.3% observed) without moving the RPS.
+
+Phase 7.2 tried the circumstances of each match (rest, standings, travel,
+weather) as covariates of the Dixon–Coles model: none improved the forecasts
+by the margin the selection rule requires, so none is used. The details are
+in [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md)
+and [docs/context.md](docs/context.md).
 
 ## Data sources
 
@@ -537,6 +556,14 @@ against 25.3% observed) without moving the RPS. The details are in
   part of 2025-26. Understat has been offline since November 2026, so the data
   is read from copies of its pages kept by the
   [Internet Archive](https://web.archive.org/).
+- [Wikidata](https://www.wikidata.org/): the coordinates of every team's home
+  stadium (public domain, CC0).
+- [Open-Meteo](https://open-meteo.com/): the weather at each match, from its
+  historical archive. Weather data by Open-Meteo.com, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The full survey of the sources considered, used or not, is in
+[docs/sources.md](docs/sources.md).
 
 Elo ratings are computed by the project itself. The plan was to use
 [ClubElo](http://clubelo.com/), but its free API closed in September 2026.
