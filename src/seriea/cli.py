@@ -39,6 +39,7 @@ from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
+from seriea.evaluation import holdout
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
 from seriea.evaluation.report import (
@@ -142,6 +143,25 @@ def _print_table(table: pd.DataFrame, decimals: int = 4) -> None:
         print(table.round(decimals))
 
 
+def _load_unsealed_matches() -> pd.DataFrame:
+    """Load the match table without the sealed matches, saying how many were left out.
+
+    Every command that evaluates or tunes models starts here, so that the
+    sealed final check (see :mod:`seriea.evaluation.holdout`) cannot be
+    looked at by accident.
+    """
+    matches = load_matches()
+    unsealed = holdout.seal(matches)
+    left_out = len(matches) - len(unsealed)
+    if left_out:
+        start = holdout.HOLDOUT_START
+        print(
+            f"{left_out} matches from {start.day} {start:%B %Y} onwards are sealed "
+            "for the final check and left out.\n"
+        )
+    return unsealed
+
+
 def _latest_season(matches: pd.DataFrame) -> Season:
     """The season of the most recent match in the table."""
     return Season.parse(str(matches["season"].iloc[-1]))
@@ -158,7 +178,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     Elo and Poisson models, and the Poisson model's forecasts of more than 2.5
     goals against the bookmakers' over/under odds.
     """
-    matches = load_matches()
+    matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
     models = [UniformModel(), FrequencyModel(), EloModel(), PoissonModel(), bookmakers]
@@ -205,7 +225,7 @@ def _run_tuning(
     the grid contains them: a default far from the top would be worth
     changing.
     """
-    matches = load_matches()
+    matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last)
     print(f"Backtesting the {model} model on {seasons[0]} to {seasons[-1]} with every setting...\n")
     table = search(matches, seasons)
