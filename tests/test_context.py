@@ -9,6 +9,7 @@ kick-off, and the tests check that by cutting the history short.
 import pandas as pd
 import pytest
 
+from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.context.schedule import add_rest
 from seriea.context.standings import (
     STANDINGS_COLUMNS,
@@ -107,3 +108,12 @@ def test_standings_do_not_look_ahead() -> None:
 def test_serie_a_format(season: str, expected: LeagueFormat) -> None:
     """18 teams and 4 relegated until 2003-04, 20 teams and 3 relegated since."""
     assert serie_a_format(season) == expected
+
+
+def test_add_context_adds_every_group_s_columns() -> None:
+    """Every covariate named in CONTEXT_GROUPS gets its two columns, for every match."""
+    table = add_context(synthetic_league(seasons=2))
+
+    for covariates in CONTEXT_GROUPS.values():
+        for name in covariates:
+            assert table[[f"home_{name}", f"away_{name}"]].notna().all().all()
