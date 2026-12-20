@@ -115,7 +115,16 @@ def test_serie_a_format(season: str, expected: LeagueFormat) -> None:
 def test_add_context_adds_every_group_s_columns(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every covariate named in CONTEXT_GROUPS gets its two columns, for every match."""
     monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
-    table = add_context(synthetic_league(seasons=2))
+    matches = synthetic_league(seasons=2)
+    weather = pd.DataFrame(
+        {
+            "match_id": matches["match_id"],
+            "temperature_max": 25.0,
+            "precipitation": 2.0,
+            "wind_max": 12.0,
+        }
+    )
+    table = add_context(matches, weather)
 
     for covariates in CONTEXT_GROUPS.values():
         for name in covariates:

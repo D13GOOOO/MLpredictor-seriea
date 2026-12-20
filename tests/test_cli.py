@@ -5,6 +5,7 @@ function is replaced by one returning the made-up league of
 ``tests/helpers.py``, so the tests need neither downloads nor saved files.
 """
 
+import pandas as pd
 import pytest
 
 from seriea import cli
@@ -123,6 +124,8 @@ def test_select_context_reports_every_group(
     monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
     monkeypatch.setattr(cli, "CONTEXT_GROUPS", {"rest": ("rest",)})
     monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
+    no_weather = pd.DataFrame(columns=["match_id", "temperature_max", "precipitation", "wind_max"])
+    monkeypatch.setattr(cli, "load_weather", lambda: no_weather)
 
     assert cli.main(["select-context", "--from", "2012-13", "--to", "2012-13"]) == 0
 
