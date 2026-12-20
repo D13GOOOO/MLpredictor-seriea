@@ -82,7 +82,7 @@ def test_rho_zero_changes_nothing() -> None:
 def test_negative_rho_moves_probability_to_low_draws() -> None:
     """With one expected goal each and rho = -0.1: 0-0 and 1-1 gain 10%, 1-0 and 0-1 lose 10%.
 
-    The four factors are 1 - λμρ, 1 + λρ, 1 + μρ and 1 - ρ. Every other score
+    The four factors are 1 - h*a*rho, 1 + h*rho, 1 + a*rho and 1 - rho. Every other score
     is untouched, and the total stays exactly 1, so draws become likelier.
     """
     means = np.array([1.0])
@@ -102,8 +102,8 @@ def test_negative_rho_moves_probability_to_low_draws() -> None:
 def test_rho_outside_its_bounds_is_refused() -> None:
     """A rho that would make a probability negative has no meaning.
 
-    With 2 and 1.5 expected goals, 1 - λμρ stays positive only for rho below
-    1/3, and 1 + λρ only for rho above -0.5.
+    With 2 and 1.5 expected goals, 1 - h*a*rho stays positive only for rho below
+    1/3, and 1 + h*rho only for rho above -0.5.
     """
     home, away = np.array([2.0]), np.array([1.5])
     low, high = rho_bounds(home, away)
