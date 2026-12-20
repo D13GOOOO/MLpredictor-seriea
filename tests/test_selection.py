@@ -48,4 +48,5 @@ def test_a_useful_feature_is_selected() -> None:
     assert list(table.index) == ["signal", "noise"]
     assert {"rps", "rps_gain", "standard_error", "selected"} <= set(table.columns)
     assert table.loc["signal", "selected"]
-    assert table.loc["signal", "rps_gain"] > table.loc["noise", "rps_gain"]
+    gains = table["rps_gain"].astype(float)
+    assert gains["signal"] > gains["noise"]
