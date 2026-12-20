@@ -178,6 +178,7 @@ def synthetic_league(
     seed: int = 0,
     home_advantage: float | Sequence[float] = 0.3,
     rho: float = 0.0,
+    signal: float = 0.0,
 ) -> pd.DataFrame:
     """Build a made-up league in the format of the match table, for testing models.
 
@@ -205,6 +206,13 @@ def synthetic_league(
     the goals of the two sides are independent, and drawn exactly as before
     the option existed, so older tests keep their data.
 
+    ``signal`` adds a piece of pre-match information to every match: each
+    side gets a value drawn at random (columns ``home_signal`` and
+    ``away_signal``), and its expected goals are multiplied by
+    exp(signal * its value). A model that uses the columns should beat one
+    that does not. With the default of 0 nothing is added and the league is
+    exactly as before.
+
     The same ``seed`` always gives the same league, so tests are repeatable.
     """
     rng = np.random.default_rng(seed)
@@ -227,6 +235,12 @@ def synthetic_league(
         for number, (home, away) in enumerate(pairs):
             home_average = np.exp(boost + strengths[home] - strengths[away])
             away_average = np.exp(strengths[away] - strengths[home])
+            extra: dict[str, float] = {}
+            if signal:
+                home_value, away_value = rng.normal(), rng.normal()
+                home_average *= np.exp(signal * home_value)
+                away_average *= np.exp(signal * away_value)
+                extra = {"home_signal": home_value, "away_signal": away_value}
             # Exact result probabilities: the chance of every scoreline, from
             # 0-0 to 10-10, added up by who won.
             scorelines = np.outer(
@@ -262,6 +276,7 @@ def synthetic_league(
                     "odds_avg_away": 1 / (1.05 * p_away),
                     "odds_avg_over_2_5": 1 / (1.05 * p_over),
                     "odds_avg_under_2_5": 1 / (1.05 * (1 - p_over)),
+                    **extra,
                 }
             )
     return pd.DataFrame(rows)

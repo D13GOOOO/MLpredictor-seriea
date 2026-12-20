@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from seriea.evaluation.backtest import walk_forward
+from seriea.evaluation.metrics import score_forecast
 from seriea.models.dixon_coles import RHO_COLUMN, DixonColesModel
 from seriea.models.poisson import GOAL_COLUMNS, PoissonModel
 from seriea.seasons import Season
@@ -72,3 +73,39 @@ def test_forecasts_are_complete_and_named() -> None:
     assert forecast.iloc[0].isna().all()  # the first week has nothing to learn from
     assert forecast.iloc[1:].notna().all().all()
     assert np.allclose(forecast.iloc[1:].sum(axis=1), 1.0)
+
+
+# --- Covariates ------------------------------------------------------------------------
+
+
+def test_a_useful_covariate_improves_the_forecasts() -> None:
+    """When a pre-match signal really drives the goals, the model that uses it does better."""
+    matches = synthetic_league(seasons=5, teams=8, seed=6, signal=0.4)
+    seasons = [Season(2013), Season(2014)]
+
+    plain = walk_forward(matches, DixonColesModel(), seasons)
+    informed_model = DixonColesModel(covariates=("signal",))
+    informed = walk_forward(matches, informed_model, seasons)
+
+    plain_rps = score_forecast(plain, matches["result"])["rps"].mean()
+    informed_rps = score_forecast(informed, matches["result"])["rps"].mean()
+    assert informed_rps < plain_rps - 0.005
+    assert informed_model.name == "dixon-coles + signal"
+
+
+def test_a_covariate_of_zero_changes_nothing() -> None:
+    """Covariate columns that are always 0 leave the expected goals exactly as they were."""
+    matches = synthetic_league(seasons=2)
+    matches["home_nothing"] = 0.0
+    matches["away_nothing"] = 0.0
+
+    plain = DixonColesModel().add_features(matches)[GOAL_COLUMNS]
+    with_zeros = DixonColesModel(covariates=("nothing",)).add_features(matches)[GOAL_COLUMNS]
+
+    pd.testing.assert_frame_equal(plain, with_zeros, atol=1e-5)
+
+
+def test_missing_covariate_columns_are_reported() -> None:
+    """A covariate needs its two columns, home_<name> and away_<name>, in the table."""
+    with pytest.raises(ValueError, match="home_rest"):
+        DixonColesModel(covariates=("rest",)).add_features(synthetic_league(seasons=1))
