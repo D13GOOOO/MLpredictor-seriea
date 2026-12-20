@@ -83,28 +83,53 @@ class TeamStrengths:
         home_advantage: How much more the home side scores, on the log scale.
         intercept: The log of the goals an average team scores away from home
             against an average team.
+        own_effects: For each covariate (see :func:`fit_poisson`), how much
+            a side's own value changes the goals it scores, on the log scale.
+        opponent_effects: For each covariate, how much the opponent's value
+            changes them.
     """
 
     attack: Mapping[str, float]
     defence: Mapping[str, float]
     home_advantage: float
     intercept: float
+    own_effects: tuple[float, ...] = ()
+    opponent_effects: tuple[float, ...] = ()
 
     def expected_goals(
-        self, home_teams: Sequence[str], away_teams: Sequence[str]
+        self,
+        home_teams: Sequence[str],
+        away_teams: Sequence[str],
+        home_covariates: np.ndarray | None = None,
+        away_covariates: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Return the goals each side is expected to score, one value per match.
 
+        Args:
+            home_teams: The home side of each match.
+            away_teams: The away side of each match.
+            home_covariates: The covariates of the home sides, one row per
+                match; needed if the model was fitted with covariates.
+            away_covariates: The same for the away sides.
+
         Raises:
             KeyError: If a team has no strength in this model.
+            ValueError: If the model has covariates and they are not given.
         """
         home_attack = np.array([self.attack[team] for team in home_teams], dtype=float)
         home_defence = np.array([self.defence[team] for team in home_teams], dtype=float)
         away_attack = np.array([self.attack[team] for team in away_teams], dtype=float)
         away_defence = np.array([self.defence[team] for team in away_teams], dtype=float)
-        home = np.exp(self.intercept + self.home_advantage + home_attack - away_defence)
-        away = np.exp(self.intercept + away_attack - home_defence)
-        return home, away
+        home_log = self.intercept + self.home_advantage + home_attack - away_defence
+        away_log = self.intercept + away_attack - home_defence
+        if self.own_effects:
+            if home_covariates is None or away_covariates is None:
+                raise ValueError("This model was fitted with covariates: pass them too")
+            own = np.asarray(self.own_effects)
+            opponent = np.asarray(self.opponent_effects)
+            home_log = home_log + home_covariates @ own + away_covariates @ opponent
+            away_log = away_log + away_covariates @ own + home_covariates @ opponent
+        return np.exp(home_log), np.exp(away_log)
 
 
 def _match_arrays(matches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -132,6 +157,27 @@ def _match_arrays(matches: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.nda
     return home_teams, away_teams, home_goals, away_goals
 
 
+def _check_covariates(
+    covariates: tuple[np.ndarray, np.ndarray] | None, count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the home and away covariates as arrays (with no columns if there are none).
+
+    Raises:
+        ValueError: If the two do not have one row per match and the same
+            columns, or a value is missing or infinite.
+    """
+    if covariates is None:
+        return np.zeros((count, 0)), np.zeros((count, 0))
+    home_x, away_x = (np.asarray(values, dtype=float) for values in covariates)
+    if home_x.ndim != 2 or home_x.shape != away_x.shape or home_x.shape[0] != count:
+        raise ValueError(
+            "Need one row of covariates per match, with the same covariates for both sides"
+        )
+    if not (np.isfinite(home_x).all() and np.isfinite(away_x).all()):
+        raise ValueError("Every covariate must be a finite number")
+    return home_x, away_x
+
+
 def fit_poisson(
     matches: pd.DataFrame,
     teams: Iterable[str] | None = None,
@@ -139,6 +185,7 @@ def fit_poisson(
     prior: Mapping[str, tuple[float, float]] | None = None,
     start: TeamStrengths | None = None,
     weights: np.ndarray | None = None,
+    covariates: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> TeamStrengths:
     """Fit attack and defence strengths on past matches.
 
@@ -162,6 +209,14 @@ def fit_poisson(
             only their proportions: a match with weight 0.5 is half the
             evidence of a full match, so the prior weighs relatively more
             when old matches fade.
+        covariates: Extra information about each side of each match, such
+            as how many days it has rested: an array for the home sides and
+            one for the away sides, one row per match and one column per
+            covariate. Each covariate gets two effects, learned with the
+            strengths: on the goals the side scores (its *own* effect) and on
+            the goals its opponent scores (the *opponent* effect). Covariates
+            are best given on a scale of a few units, and the ridge pulls
+            their effects towards zero like the strengths.
 
     Returns:
         The fitted strengths.
@@ -175,6 +230,8 @@ def fit_poisson(
         raise ValueError(f"The ridge must be a positive number, not {ridge}")
     home_teams, away_teams, home_goals, away_goals = _match_arrays(matches)
     weights = check_weights(weights, len(matches))
+    home_x, away_x = _check_covariates(covariates, len(matches))
+    width = home_x.shape[1]  # the number of covariates
     prior = prior or {}
 
     # Number the teams 0, 1, 2... in alphabetical order, so that their
@@ -194,14 +251,27 @@ def fit_poisson(
         """Minus the log-likelihood plus the ridge penalty, and its gradient.
 
         The parameters are, in order: the intercept, the home advantage, the
-        attack of every team, the defence of every team. Terms of the
-        log-likelihood that do not depend on them (the log k! of the Poisson
-        formula) are left out, since they do not move the optimum.
+        attack of every team, the defence of every team, then the own and
+        the opponent effect of every covariate. Terms of the log-likelihood
+        that do not depend on them (the log k! of the Poisson formula) are
+        left out, since they do not move the optimum.
         """
         intercept, home_advantage = parameters[0], parameters[1]
-        attack, defence = parameters[2 : 2 + count], parameters[2 + count :]
-        home_log_mean = intercept + home_advantage + attack[home_index] - defence[away_index]
-        away_log_mean = intercept + attack[away_index] - defence[home_index]
+        attack = parameters[2 : 2 + count]
+        defence = parameters[2 + count : 2 + 2 * count]
+        own = parameters[2 + 2 * count : 2 + 2 * count + width]
+        opponent = parameters[2 + 2 * count + width :]
+        home_log_mean = (
+            intercept
+            + home_advantage
+            + attack[home_index]
+            - defence[away_index]
+            + home_x @ own
+            + away_x @ opponent
+        )
+        away_log_mean = (
+            intercept + attack[away_index] - defence[home_index] + away_x @ own + home_x @ opponent
+        )
         home_mean, away_mean = np.exp(home_log_mean), np.exp(away_log_mean)
 
         attack_gap, defence_gap = attack - prior_attack, defence - prior_defence
@@ -209,6 +279,7 @@ def fit_poisson(
             np.sum(weights * (home_mean - home_goals * home_log_mean))
             + np.sum(weights * (away_mean - away_goals * away_log_mean))
             + 0.5 * ridge * (np.sum(attack_gap**2) + np.sum(defence_gap**2))
+            + 0.5 * ridge * (np.sum(own**2) + np.sum(opponent**2))
         )
 
         # Derivative of each match's term with respect to its log-mean: the
@@ -225,13 +296,15 @@ def fit_poisson(
                 -np.bincount(away_index, home_residual, count)
                 - np.bincount(home_index, away_residual, count)
                 + ridge * defence_gap,
+                home_x.T @ home_residual + away_x.T @ away_residual + ridge * own,
+                away_x.T @ home_residual + home_x.T @ away_residual + ridge * opponent,
             ]
         )
         return float(value), gradient
 
     result = minimize(
         objective,
-        _starting_point(start, names, home_goals, away_goals, prior_attack, prior_defence),
+        _starting_point(start, names, home_goals, away_goals, prior_attack, prior_defence, width),
         jac=True,
         method="L-BFGS-B",
     )
@@ -239,11 +312,14 @@ def fit_poisson(
         raise RuntimeError(f"Poisson fit failed: {result.message}")
 
     fitted = result.x
+    effects = fitted[2 + 2 * count :]
     return TeamStrengths(
         attack=dict(zip(names, fitted[2 : 2 + count].tolist(), strict=True)),
-        defence=dict(zip(names, fitted[2 + count :].tolist(), strict=True)),
+        defence=dict(zip(names, fitted[2 + count : 2 + 2 * count].tolist(), strict=True)),
         home_advantage=float(fitted[1]),
         intercept=float(fitted[0]),
+        own_effects=tuple(effects[:width].tolist()),
+        opponent_effects=tuple(effects[width:].tolist()),
     )
 
 
@@ -254,13 +330,16 @@ def _starting_point(
     away_goals: np.ndarray,
     prior_attack: np.ndarray,
     prior_defence: np.ndarray,
+    width: int = 0,
 ) -> np.ndarray:
     """Where the search for the strengths begins, in the optimiser's order of parameters.
 
     From an earlier fit if there is one (teams it does not know start at
-    their prior); otherwise from an average league: the observed scoring
-    level, no home advantage, every team at its prior.
+    their prior, effects it does not have at zero); otherwise from an average
+    league: the observed scoring level, no home advantage, every team at its
+    prior, no effect of any covariate.
     """
+    no_effects = np.zeros(2 * width)
     if start is not None:
         attack = [
             start.attack.get(name, prior) for name, prior in zip(names, prior_attack, strict=True)
@@ -268,9 +347,14 @@ def _starting_point(
         defence = [
             start.defence.get(name, prior) for name, prior in zip(names, prior_defence, strict=True)
         ]
-        return np.concatenate([[start.intercept, start.home_advantage], attack, defence])
+        effects = (
+            np.concatenate([start.own_effects, start.opponent_effects])
+            if len(start.own_effects) == width
+            else no_effects
+        )
+        return np.concatenate([[start.intercept, start.home_advantage], attack, defence, effects])
     average_goals = max(float(np.mean(np.concatenate([home_goals, away_goals]))), 0.1)
-    return np.concatenate([[np.log(average_goals), 0.0], prior_attack, prior_defence])
+    return np.concatenate([[np.log(average_goals), 0.0], prior_attack, prior_defence, no_effects])
 
 
 class PoissonModel(Model):
