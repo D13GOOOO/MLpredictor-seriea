@@ -118,7 +118,7 @@ def test_tune_poisson_ranks_every_combination() -> None:
     assert table["rps"].is_monotonic_increasing
     assert rank_of_defaults(table, {"window_days": 400, "ridge": 10.0}) is not None
     with pytest.raises(ValueError, match="Unknown Poisson settings"):
-        tune_poisson(matches, [Season(2012)], {"half_life_days": (365.0,)})
+        tune_poisson(matches, [Season(2012)], {"k_factor": (20.0,)})  # an Elo setting
 
 
 def test_over_under_forecasts_are_compared_on_common_matches() -> None:

@@ -18,6 +18,7 @@ Examples::
     seriea tune-elo                   # search the best Elo settings (about a minute)
     seriea tune-recency               # search how fast old matches should fade
     seriea tune-poisson               # search the Poisson model's window and ridge
+    seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -50,12 +51,13 @@ from seriea.evaluation.report import (
 )
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
+    DIXON_COLES_GRID,
     POISSON_GRID,
     RECENCY_GRID,
     TEST_SEASONS_START,
     TUNING_SEASONS,
     elo_defaults,
-    poisson_defaults,
+    goals_defaults,
     rank_of_defaults,
     tune_elo,
     tune_poisson,
@@ -67,6 +69,7 @@ from seriea.models.bookmakers import (
     BookmakerModel,
     implied_over_probability,
 )
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
@@ -273,8 +276,24 @@ def cmd_tune_poisson(args: argparse.Namespace) -> int:
     return _run_tuning(
         args,
         lambda matches, seasons: tune_poisson(matches, seasons, POISSON_GRID),
-        poisson_defaults(),
+        goals_defaults(PoissonModel),
         "Poisson",
+    )
+
+
+def cmd_tune_dixon_coles(args: argparse.Namespace) -> int:
+    """``seriea tune-dixon-coles``: try many windows, ridges and half-lives for Dixon-Coles.
+
+    Each combination takes about fifteen seconds, so the whole grid about ten
+    minutes.
+    """
+    return _run_tuning(
+        args,
+        lambda matches, seasons: tune_poisson(
+            matches, seasons, DIXON_COLES_GRID, model=DixonColesModel
+        ),
+        goals_defaults(DixonColesModel),
+        "Dixon-Coles",
     )
 
 
@@ -345,6 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("tune-elo", "search the best Elo settings on past seasons", cmd_tune_elo),
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
+        ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
     )
     for name, help_text, handler in tuning_commands:
         tune = commands.add_parser(name, help=help_text)

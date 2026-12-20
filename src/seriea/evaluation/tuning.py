@@ -33,7 +33,10 @@ Three commands run the search, one grid each, all on the same engine
   at once, keeps the search fast; it is reasonable because the options only
   change how the model is fitted, not the ratings themselves;
 * ``seriea tune-poisson`` for the Poisson model (:data:`POISSON_GRID`), whose
-  winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`.
+  winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`;
+* ``seriea tune-dixon-coles`` for the Dixon-Coles model
+  (:data:`DIXON_COLES_GRID`), which shares the Poisson model's settings and
+  adds the half-life of the time-decay weights to the search.
 
 The results are recorded in ``docs/ratings.md`` and ``docs/goals.md``.
 """
@@ -104,6 +107,21 @@ Windows of one to three years (548 days is a year and a half); ridges from
 a light pull, worth about one goal of evidence, to a strong one worth
 thirty."""
 
+DIXON_COLES_GRID: Mapping[str, Sequence[float]] = {
+    "window_days": (730, 1095, 1460),
+    "ridge": (3, 10, 30),
+    "half_life_days": (180, 365, 730, math.inf),
+}
+"""The values tried for the Dixon-Coles model: 3 x 3 x 4 = 36 combinations.
+
+With time decay, a longer window costs little (old matches hardly count), so
+the windows go up to four years. The half-lives run from six months to two
+years, plus infinity: no decay. The ridges are those around the Poisson
+model's winner."""
+
+GOALS_SETTINGS = frozenset({"window_days", "ridge", "half_life_days"})
+"""The settings shared by the Poisson and Dixon-Coles models."""
+
 MODEL_OPTIONS: tuple[str, ...] = ("seasons", "half_life_days")
 """The options of :class:`~seriea.models.elo.EloModel` that a grid may vary,
 besides the rating settings of :class:`~seriea.ratings.elo.EloSettings`."""
@@ -161,24 +179,36 @@ def tune_poisson(
     matches: pd.DataFrame,
     seasons: Sequence[Season],
     grid: Mapping[str, Sequence[float]] = POISSON_GRID,
+    model: type[PoissonModel] = PoissonModel,
 ) -> pd.DataFrame:
-    """Backtest the Poisson model with every combination of settings in ``grid``.
+    """Backtest a goals model with every combination of settings in ``grid``.
 
     The same as :func:`tune_elo`, for the settings of
-    :class:`~seriea.models.poisson.PoissonModel`: ``window_days`` and ``ridge``.
+    :class:`~seriea.models.poisson.PoissonModel` (:data:`GOALS_SETTINGS`),
+    which its variants such as
+    :class:`~seriea.models.dixon_coles.DixonColesModel` share.
+
+    Args:
+        matches: The full match table, sorted by date.
+        seasons: The seasons on which to score each combination.
+        grid: For each setting to vary, the values to try. A half-life of
+            ``math.inf`` means no decay.
+        model: Which goals model to tune.
 
     Raises:
         ValueError: If the grid names a setting that does not exist.
     """
-    _check_grid(grid, {"window_days", "ridge"}, "Poisson")
+    # The settings belong to the whole Poisson family, hence the name.
+    _check_grid(grid, set(GOALS_SETTINGS), "Poisson")
 
     def build(chosen: Mapping[str, float]) -> Model:
-        defaults = PoissonModel()
-        return PoissonModel(
+        defaults = model()
+        return model(
             # A window is a whole number of days, even if the grid stores it
             # alongside decimal settings.
             window_days=int(chosen.get("window_days", defaults.window_days)),
             ridge=chosen.get("ridge", defaults.ridge),
+            half_life_days=chosen.get("half_life_days", defaults.half_life_days),
         )
 
     return grid_search(matches, seasons, grid, build)
@@ -233,10 +263,14 @@ def grid_search(
     return table
 
 
-def poisson_defaults() -> dict[str, float | None]:
-    """The value of every tunable setting in a default :class:`PoissonModel`."""
-    model = PoissonModel()
-    return {"window_days": model.window_days, "ridge": model.ridge}
+def goals_defaults(model: type[PoissonModel] = PoissonModel) -> dict[str, float | None]:
+    """The value of every tunable setting in a default goals model of class ``model``."""
+    defaults = model()
+    return {
+        "window_days": defaults.window_days,
+        "ridge": defaults.ridge,
+        "half_life_days": defaults.half_life_days,
+    }
 
 
 def elo_defaults() -> dict[str, float | None]:
@@ -254,7 +288,7 @@ def rank_of_defaults(table: pd.DataFrame, defaults: Mapping[str, float | None]) 
     Args:
         table: The ranked combinations.
         defaults: The value of each setting in use, such as
-            :func:`elo_defaults` or :func:`poisson_defaults`.
+            :func:`elo_defaults` or :func:`goals_defaults`.
 
     Returns:
         The rank of the row whose every setting matches ``defaults``, or
