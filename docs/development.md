@@ -62,7 +62,10 @@ follow their own protocol:
 3. if the winner sits at the edge of the grid, the grid is widened and the
    search repeated, still on the tuning seasons;
 4. the winner becomes the default, and only then is the model evaluated on
-   the test seasons, 2015-16 onwards, once.
+   the test seasons, 2015-16 onwards, once;
+5. the matches from January 2027 onwards stay sealed throughout: the
+   evaluation and tuning commands leave them out by themselves, and they
+   will judge the final model once, at the end.
 
 Looking at the test seasons before choosing would turn them into tuning
 seasons, and the reported results would be flattered.
