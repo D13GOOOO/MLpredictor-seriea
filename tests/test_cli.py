@@ -9,6 +9,7 @@ import pytest
 
 from seriea import cli
 from seriea.evaluation.tuning import RECENCY_GRID
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league
 
@@ -86,4 +87,25 @@ def test_tune_poisson_ranks_windows_and_ridges(
 
     output = capsys.readouterr().out
     assert "window_days" in output
+    assert "The current defaults rank" in output
+
+
+def test_tune_dixon_coles_ranks_its_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-dixon-coles`` searches the Dixon-Coles settings, half-life included."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    defaults = DixonColesModel()
+    grid = {
+        "window_days": (defaults.window_days,),
+        "ridge": (defaults.ridge,),
+        "half_life_days": (180.0, defaults.half_life_days or float("inf")),
+    }
+    monkeypatch.setattr(cli, "DIXON_COLES_GRID", grid)
+
+    assert cli.main(["tune-dixon-coles", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Dixon-Coles" in output
+    assert "half_life_days" in output
     assert "The current defaults rank" in output

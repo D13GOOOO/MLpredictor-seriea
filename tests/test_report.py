@@ -13,10 +13,11 @@ from seriea.evaluation.report import (
     compare_over_under,
     scores_by_season,
 )
-from seriea.evaluation.tuning import rank_of_defaults, tune_elo, tune_poisson
+from seriea.evaluation.tuning import goals_defaults, rank_of_defaults, tune_elo, tune_poisson
 from seriea.forecasts import make_forecast
 from seriea.models.baselines import UniformModel
 from seriea.models.bookmakers import BookmakerModel
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -140,3 +141,21 @@ def test_over_under_forecasts_are_compared_on_common_matches() -> None:
     assert list(table.index) == ["sharp", "coin", "partial"]
     assert (table["matches"] == len(matches) - 1).all()
     assert table.loc["coin", "log_loss"] == pytest.approx(math.log(2))
+
+
+def test_tune_poisson_also_tunes_the_half_life_and_the_dixon_coles_model() -> None:
+    """The goals models share their settings, half-life included, and the same search.
+
+    "No decay" is written as an infinite half-life in the grid, and found as
+    the default of a model whose half-life is ``None``.
+    """
+    matches = synthetic_league(seasons=3)
+    grid = {"window_days": (730,), "half_life_days": (180.0, math.inf)}
+
+    table = tune_poisson(matches, [Season(2012)], grid, model=DixonColesModel)
+
+    assert len(table) == 2
+    assert set(table.columns) == {"window_days", "half_life_days", "rps", "log_loss"}
+    defaults = goals_defaults(DixonColesModel)
+    assert set(defaults) == {"window_days", "ridge", "half_life_days"}
+    assert rank_of_defaults(table, {**defaults, "half_life_days": None}) is not None
