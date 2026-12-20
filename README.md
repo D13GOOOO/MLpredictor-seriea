@@ -411,7 +411,7 @@ pull request:
 | 7.2 Context from our own data | What the match table already implies: what is at stake in the standings, the domestic schedule, coach changes (a small curated file) |
 | 7.3 European and cup matches | Fixtures and results of the UEFA competitions and the Coppa Italia: rest days, rotation risk, form in Europe |
 | 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
-| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as the survey of 7.1 finds sources with history and acceptable terms |
+| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
 
 **Try everything, keep what demonstrably helps.** Every source is a
 candidate, but a candidate becomes part of the model only if it improves the

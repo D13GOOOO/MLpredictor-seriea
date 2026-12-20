@@ -43,10 +43,10 @@ settled before any code depends on them.
 | **FiveThirtyEight** SPI | xG, non-shot xG, game-state-adjusted scores, match importance | 2016-17 to 2022-23; no updates since June 2023 | CC BY 4.0 | **Research only**: ends in 2023 |
 | **StatsBomb** open data | Full event data | Serie A 2015-16 only (and 1986-87) | Free for research, attribution required | **Research only**: one season |
 | **Wyscout** public dataset (Pappalardo et al., 2019) | Full event data | Serie A 2017-18 (unverified; pages refused the request) | Unverified | **Research only** |
-| **API-Football** | Line-ups, injuries and suspensions, player statistics, coaches, odds | Unverified; the free plan limits seasons | From 19 $/month (7,500 requests a day); free plan: 100 requests a day | **Owner decision**: best candidate for 7.5 |
-| **football-data.org**, Deep Data | Line-ups, substitutions, cards, squads | Unverified ("10 seasons of history" is stated for another plan) | 29 €/month | **Owner decision**: alternative for 7.5 |
-| **Sportmonks** | Line-ups, xG, predictions; injuries unverified | Unverified | From 29 €/month; 14-day trial | **Owner decision**: alternative for 7.5 |
-| **transfermarkt-datasets** (Kaggle / GitHub) | Line-ups, appearances, cards and goals, market values, transfers | Unverified start; **stopped at 6 July 2026** | CC0 on the repository, but built from Transfermarkt pages | **Research only, if at all**: cannot serve the current season |
+| **API-Football** | Line-ups, injuries and suspensions, player statistics, coaches, odds | Unverified; the free plan limits seasons | From 19 $/month (7,500 requests a day); free plan: 100 requests a day | **Not used**: no paid sources (the free plan stays possible, with an account) |
+| **football-data.org**, Deep Data | Line-ups, substitutions, cards, squads | Unverified ("10 seasons of history" is stated for another plan) | 29 €/month | **Not used**: no paid sources |
+| **Sportmonks** | Line-ups, xG, predictions; injuries unverified | Unverified | From 29 €/month; 14-day trial | **Not used**: no paid sources |
+| **transfermarkt-datasets** (Kaggle / GitHub) | Line-ups, appearances, cards and goals, market values, transfers | Unverified start; **stopped at 6 July 2026** | CC0 on the repository, but built from Transfermarkt pages | **Research only** (owner's decision): cannot serve the current season |
 | **Transfermarkt** (the site) | Market values, injuries, line-ups, coaches | Long | Terms reported to forbid automated extraction | **Excluded** |
 | **FBref** / Sports Reference | Line-ups, player statistics | Long | Data use policy: tools built on scraped data need permission and a licence fee | **Excluded** unless licensed |
 | **Understat** | xG | Already used, via the Internet Archive | Site offline since November 2026 | Nothing more to take |
@@ -140,7 +140,7 @@ help?") that decide whether a paid source is worth it.
   are reported to forbid automated extraction, and the CC0 waiver cannot
   clear rights its author does not hold.
 
-### Paid: a decision for the owner
+### Paid: not used (owner's decision)
 
 Line-ups, injuries and player statistics, with history and the current
 season, only come from paid services. The three candidates:
@@ -187,13 +187,22 @@ Taken in this survey:
 4. Research-only sources may be used in analyses and notebooks, never as
    inputs of the forecasting models.
 
-For the owner to decide, before sub-phase 7.5:
+Taken by the owner on 20 December 2026:
 
-5. Whether to try **API-Football's free plan** to measure its Serie A
-   history, and then whether to pay for a month of data (from 19 $).
-6. Whether to use **transfermarkt-datasets** for research only (for example,
-   to measure how much market values would help) or not at all, given where
-   its data comes from.
+5. **No paid sources.** Every free, usable source is taken; the paid services
+   (API-Football, football-data.org Deep Data, Sportmonks) are not. Line-ups
+   and injuries with history therefore stay out of reach, which sets the
+   limit of sub-phase 7.5: it works with what the free sources hold.
+6. **transfermarkt-datasets is used for research only.** The project
+   downloads the dataset as its maintainer published it, under CC0, and never
+   collects anything from Transfermarkt's site itself. Since the data stops
+   in July 2026, it cannot feed the forecasts of the current season; it can
+   answer questions such as how much line-ups or market values would have
+   helped in past seasons.
+
+Free services that need an account (the free tiers of football-data.org and
+API-Football) are registered by the owner, if and when a sub-phase needs
+them; their keys stay in environment variables, never in the repository.
 
 ## References
 
