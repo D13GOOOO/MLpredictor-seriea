@@ -26,7 +26,11 @@ def test_evaluate_prints_the_comparison(
     assert "2011-12 to 2012-13: 60 matches forecast by every model" in output
     for expected in ("bookmakers (avg)", "elo", "poisson", "frequencies", "uniform", "Calibration"):
         assert expected in output
+    assert "Calibration of the dixon-coles model" in output
     assert "More than 2.5 goals" in output
+    # The goals models are compared with the bookmakers on over/under too.
+    over_under = output.split("More than 2.5 goals")[1]
+    assert "dixon-coles" in over_under
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(
