@@ -353,3 +353,92 @@ def test_poisson_model_refuses_a_meaningless_half_life() -> None:
     """The half-life is checked when the model is created, like the other settings."""
     with pytest.raises(ValueError, match="half-life"):
         PoissonModel(half_life_days=-1)
+
+
+# --- Covariates ------------------------------------------------------------------------
+
+
+def _simulated_with_covariate(
+    rounds: int, seed: int, own: float, opponent: float
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """Matches whose goals also depend on one known covariate per side.
+
+    Each side has a value x (think of how rested it is). A side's expected
+    goals are multiplied by exp(own * its own x + opponent * the other side's
+    x), on top of the strengths of the module's true model.
+    """
+    rng = np.random.default_rng(seed)
+    rows, home_x, away_x = [], [], []
+    for _ in range(rounds):
+        for home, away in itertools.permutations(TEAMS, 2):
+            x_home, x_away = rng.normal(), rng.normal()
+            home_mean, away_mean = _true_means(home, away)
+            home_mean *= np.exp(own * x_home + opponent * x_away)
+            away_mean *= np.exp(own * x_away + opponent * x_home)
+            rows.append(
+                {
+                    "home_team": home,
+                    "away_team": away,
+                    "home_goals": rng.poisson(home_mean),
+                    "away_goals": rng.poisson(away_mean),
+                }
+            )
+            home_x.append([x_home])
+            away_x.append([x_away])
+    return pd.DataFrame(rows), np.array(home_x), np.array(away_x)
+
+
+def test_covariate_effects_are_recovered() -> None:
+    """A covariate's effect on the side's own goals and on its opponent's are both learned."""
+    matches, home_x, away_x = _simulated_with_covariate(400, seed=12, own=0.2, opponent=-0.1)
+
+    strengths = fit_poisson(matches, ridge=0.01, covariates=(home_x, away_x))
+
+    assert strengths.own_effects[0] == pytest.approx(0.2, abs=0.03)
+    assert strengths.opponent_effects[0] == pytest.approx(-0.1, abs=0.03)
+    assert strengths.home_advantage == pytest.approx(HOME, abs=0.03)
+
+
+def test_covariates_of_zero_change_nothing() -> None:
+    """A covariate that is always 0 carries no information: the fit is the plain one."""
+    matches = _simulated_matches(rounds=5, seed=13)
+    zeros = np.zeros((len(matches), 2))
+
+    plain = fit_poisson(matches, ridge=2.0)
+    with_zeros = fit_poisson(matches, ridge=2.0, covariates=(zeros, zeros))
+
+    assert _strength_values(with_zeros) == pytest.approx(_strength_values(plain), abs=1e-4)
+    assert with_zeros.own_effects == pytest.approx((0.0, 0.0), abs=1e-6)
+
+
+def test_expected_goals_apply_the_covariate_effects() -> None:
+    """Expected goals add own x times the own effect, and the opponent's x times the other."""
+    strengths = TeamStrengths(
+        attack={"A": 0.0, "B": 0.0},
+        defence={"A": 0.0, "B": 0.0},
+        home_advantage=0.0,
+        intercept=0.0,
+        own_effects=(0.5,),
+        opponent_effects=(-0.25,),
+    )
+
+    home, away = strengths.expected_goals(
+        ["A"], ["B"], home_covariates=np.array([[1.0]]), away_covariates=np.array([[2.0]])
+    )
+
+    assert home[0] == pytest.approx(np.exp(0.5 * 1.0 - 0.25 * 2.0))
+    assert away[0] == pytest.approx(np.exp(0.5 * 2.0 - 0.25 * 1.0))
+
+
+@pytest.mark.parametrize(
+    "covariates",
+    [
+        (np.zeros((11, 1)), np.zeros((12, 1))),  # one row short
+        (np.zeros((12, 1)), np.zeros((12, 2))),  # different number of columns
+        (np.full((12, 1), np.nan), np.zeros((12, 1))),  # missing values
+    ],
+)
+def test_covariates_must_line_up(covariates: tuple[np.ndarray, np.ndarray]) -> None:
+    """One finite value per match and per covariate, the same covariates for both sides."""
+    with pytest.raises(ValueError, match="covariate"):
+        fit_poisson(_simulated_matches(rounds=1, seed=14), covariates=covariates)
