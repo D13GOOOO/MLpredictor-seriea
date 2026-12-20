@@ -156,6 +156,7 @@ def test_tune_poisson_also_tunes_the_half_life_and_the_dixon_coles_model() -> No
 
     assert len(table) == 2
     assert set(table.columns) == {"window_days", "half_life_days", "rps", "log_loss"}
-    defaults = goals_defaults(DixonColesModel)
-    assert set(defaults) == {"window_days", "ridge", "half_life_days"}
-    assert rank_of_defaults(table, {**defaults, "half_life_days": None}) is not None
+    assert set(goals_defaults(DixonColesModel)) == {"window_days", "ridge", "half_life_days"}
+    rank = rank_of_defaults(table, {"window_days": 730, "half_life_days": None})
+    assert rank is not None
+    assert table.loc[rank, "half_life_days"] == math.inf

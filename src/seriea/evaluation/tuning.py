@@ -108,19 +108,29 @@ a light pull, worth about one goal of evidence, to a strong one worth
 thirty."""
 
 DIXON_COLES_GRID: Mapping[str, Sequence[float]] = {
-    "window_days": (1095, 1460, 2190, 2920),
+    "window_days": (1460, 2920, 4380, 5840),
     "ridge": (1, 3, 10),
     "half_life_days": (270, 365, 540, math.inf),
 }
 """The values tried for the Dixon-Coles model: 4 x 3 x 4 = 48 combinations.
 
-This is the second search. The first tried windows of 730, 1095 and 1460
-days, ridges of 3, 10 and 30, and half-lives of 180, 365 and 730 days or
-none; its winner (1460 days, ridge 3, half-life 365) sat at the edge of the
-grid for the window and the ridge, so the grid was moved past those edges
-and refined around the half-life, as the tuning rule requires. Infinity, no
-decay, stays in for comparison. With time decay, a long window costs little:
-old matches hardly count."""
+They are the outcome of three searches, each moving past the edges of the
+one before, as the tuning rule requires (the numbers are in
+``docs/goals.md``):
+
+1. windows of 730 to 1460 days, ridges of 3 to 30, half-lives of 180 to 730
+   days or none: won by 1460 days, ridge 3, half-life 365, at the edge of
+   the grid for the window and the ridge;
+2. windows of 1095 to 2920 days, ridges of 1 to 10, half-lives of 270 to 540
+   days or none: won by 2920 days, ridge 3, half-life 365, still at the edge
+   for the window;
+3. windows of 2920, 4380 and 5840 days with ridge 3 and half-life 365:
+   4380 and 5840 days score the same to the fifth decimal, slightly better
+   than 2920. With a half-life of a year, matches older than twelve years
+   count less than 0.03%: the window has stopped mattering, and the decay
+   decides how much the past counts.
+
+Infinity, no decay, stays in the grid for comparison."""
 
 GOALS_SETTINGS = frozenset({"window_days", "ridge", "half_life_days"})
 """The settings shared by the Poisson and Dixon-Coles models."""

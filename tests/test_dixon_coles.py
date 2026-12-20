@@ -40,19 +40,24 @@ def test_rho_is_learned_from_the_data() -> None:
     assert last[RHO_COLUMN].mean() == pytest.approx(-0.2, abs=0.1)
 
 
+def _with_same_settings(model: type[PoissonModel]) -> PoissonModel:
+    """A goals model with fixed settings, so two models compare whatever their tuned defaults."""
+    return model(window_days=4000, ridge=10.0, half_life_days=None)
+
+
 def test_dixon_coles_gives_draws_more_probability_than_poisson() -> None:
     """With the same strengths, a negative rho turns some 1-0 and 0-1 into 0-0 and 1-1."""
     matches = synthetic_league(seasons=4, teams=8, seed=4, rho=-0.2)
     seasons = [Season(2012), Season(2013)]
 
-    poisson = walk_forward(matches, PoissonModel(window_days=4000), seasons)
-    dixon_coles = walk_forward(matches, DixonColesModel(window_days=4000), seasons)
+    poisson = walk_forward(matches, _with_same_settings(PoissonModel), seasons)
+    dixon_coles = walk_forward(matches, _with_same_settings(DixonColesModel), seasons)
 
     assert dixon_coles["p_draw"].mean() > poisson["p_draw"].mean() + 0.005
     # The expected goals are those of the Poisson model: only the score table changes.
     pd.testing.assert_frame_equal(
-        PoissonModel(window_days=4000).add_features(matches)[GOAL_COLUMNS],
-        DixonColesModel(window_days=4000).add_features(matches)[GOAL_COLUMNS],
+        _with_same_settings(PoissonModel).add_features(matches)[GOAL_COLUMNS],
+        _with_same_settings(DixonColesModel).add_features(matches)[GOAL_COLUMNS],
     )
 
 

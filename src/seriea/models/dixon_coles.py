@@ -38,11 +38,23 @@ RHO_COLUMN = "low_score_rho"
 class DixonColesModel(PoissonModel):
     """The Poisson model, with the Dixon-Coles correction re-estimated every week.
 
-    It takes the same settings as :class:`~seriea.models.poisson.PoissonModel`.
+    It takes the same settings as :class:`~seriea.models.poisson.PoissonModel`,
+    with its own defaults, chosen by ``seriea tune-dixon-coles`` on the tuning
+    seasons 2005-06 to 2014-15 (see ``docs/goals.md``): a window of sixteen
+    years, a ridge of 3 and a half-life of one year. With that half-life the
+    window hardly matters any more (a match twelve years old counts less than
+    0.03%): the decay decides how much the past counts. The search preferred
+    a lighter ridge than the Poisson model's, as expected: with decay the
+    evidence fades, so the prior needs to pull less.
     """
 
     name = "dixon-coles"
     extra_columns = (RHO_COLUMN,)
+
+    def __init__(
+        self, window_days: int = 5840, ridge: float = 3.0, half_life_days: float | None = 365.0
+    ) -> None:
+        super().__init__(window_days=window_days, ridge=ridge, half_life_days=half_life_days)
 
     def _week_extras(
         self,
