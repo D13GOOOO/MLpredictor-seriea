@@ -174,17 +174,19 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model, the Poisson model and the bookmakers. Each is trained only on
-    the seasons before the one it forecasts, or for the Poisson model on the
-    weeks before (see :mod:`seriea.evaluation.backtest`). Four tables follow:
-    the overall comparison, the RPS season by season, the calibration of the
-    Elo and Poisson models, and the Poisson model's forecasts of more than 2.5
-    goals against the bookmakers' over/under odds.
+    Elo model, the two goals models (Poisson and Dixon-Coles) and the
+    bookmakers. Each is trained only on the seasons before the one it
+    forecasts, or for the goals models on the weeks before (see
+    :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
+    comparison, the RPS season by season, the calibration of the Elo and goals
+    models, and the goals models' forecasts of more than 2.5 goals against the
+    bookmakers' over/under odds. It takes about a minute on the full table.
     """
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    models = [UniformModel(), FrequencyModel(), EloModel(), PoissonModel(), bookmakers]
+    goals_models = [PoissonModel(), DixonColesModel()]
+    models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
     common = common_matches(forecasts)
@@ -197,20 +199,20 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
     print("\nRanked probability score by season:\n")
     _print_table(scores_by_season(forecasts, matches))
-    for name in ("elo", "poisson"):
+    for name in ("elo", *(model.name for model in goals_models)):
         print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
         _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
 
-    # The Poisson model forecasts goals too. Its pre-match expected goals are
+    # The goals models forecast goals too. Their pre-match expected goals are
     # recomputed here (the backtest keeps only the result forecasts); they use
     # no later match, exactly as in the backtest.
     test = matches.loc[common]
     over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
     over = {
-        "poisson": over_forecast(PoissonModel().add_features(matches).loc[common]),
-        f"bookmakers ({over_source})": implied_over_probability(test, over_source),
+        model.name: over_forecast(model.add_features(matches).loc[common]) for model in goals_models
     }
-    print("\nMore than 2.5 goals: the Poisson model against the over/under odds:\n")
+    over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
+    print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
     return 0
 
