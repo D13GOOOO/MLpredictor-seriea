@@ -34,7 +34,7 @@ def _archive_answer(
 
 
 def _client(session: FakeSession) -> HttpClient:
-    return HttpClient(session=session, min_interval=0.0)
+    return HttpClient(session=session, min_interval=0.0)  # type: ignore[arg-type]
 
 
 def test_fetch_weather_reads_the_daily_values() -> None:

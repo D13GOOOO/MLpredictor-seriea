@@ -42,6 +42,7 @@ from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
+from seriea.data.weather import load_weather, update_weather
 from seriea.evaluation import holdout
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
@@ -111,10 +112,16 @@ def _season(text: str) -> Season:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    """``seriea update``: download what is needed and rebuild the match table."""
+    """``seriea update``: download what is needed and rebuild the match table.
+
+    After the matches it downloads the weather at each of them (see
+    :mod:`seriea.data.weather`): one request per stadium, about a minute.
+    """
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
     print(f"OK: {len(matches)} matches across {seasons} seasons.")
+    update_weather(matches)
+    print("OK: weather of every match.")
     return 0
 
 
@@ -311,7 +318,7 @@ def cmd_select_context(args: argparse.Namespace) -> int:
     :mod:`seriea.evaluation.selection`) says which to keep. Each group costs
     one backtest of about a minute.
     """
-    matches = add_context(_load_unsealed_matches())
+    matches = add_context(_load_unsealed_matches(), load_weather())
     seasons = Season.span(args.first, args.last)
     print(
         f"Dixon-Coles with and without each group of context features, "

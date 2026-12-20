@@ -24,11 +24,13 @@ import pandas as pd
 from seriea.context.schedule import add_rest
 from seriea.context.standings import add_standings
 from seriea.context.travel import add_travel
+from seriea.context.weather import WEATHER_COVARIATES, add_weather
 
 CONTEXT_GROUPS: dict[str, tuple[str, ...]] = {
     "rest": ("rest",),
     "standings": ("europe_gap", "relegation_margin"),
     "travel": ("travel",),
+    "weather": WEATHER_COVARIATES,
 }
 """The groups of context covariates, each judged as a whole by the selection rule.
 
@@ -36,6 +38,13 @@ The names are those the goals models take (each with a ``home_`` and an
 ``away_`` column in the table)."""
 
 
-def add_context(matches: pd.DataFrame) -> pd.DataFrame:
-    """Return ``matches`` with the columns of every context feature in :data:`CONTEXT_GROUPS`."""
-    return add_travel(add_standings(add_rest(matches)))
+def add_context(matches: pd.DataFrame, weather: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Return ``matches`` with the columns of the context features in :data:`CONTEXT_GROUPS`.
+
+    Args:
+        matches: The match table, sorted by date.
+        weather: The weather of each match (see :mod:`seriea.data.weather`);
+            without it, the weather columns are left out.
+    """
+    table = add_travel(add_standings(add_rest(matches)))
+    return table if weather is None else add_weather(table, weather)
