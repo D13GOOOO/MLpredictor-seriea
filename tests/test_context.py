@@ -8,7 +8,6 @@ kick-off, and the tests check that by cutting the history short.
 
 import pandas as pd
 import pytest
-from seriea.context.travel import STADIUMS, add_travel, distance_km
 
 from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.context.schedule import add_rest
@@ -18,6 +17,7 @@ from seriea.context.standings import (
     add_standings,
     serie_a_format,
 )
+from seriea.context.travel import STADIUMS, add_travel, distance_km
 from seriea.teams import CANONICAL_TEAMS
 from tests.helpers import synthetic_league
 
