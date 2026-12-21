@@ -170,25 +170,36 @@ def season_cup_matches(
         str(year) for year in (season.start_year, season.end_year) for _ in YEAR_PREFIXES
     ]
     prefixes = [*SEASON_PREFIXES, *YEAR_PREFIXES, *YEAR_PREFIXES]
-    parts = []
+    # Matches of the season's own articles belong to it whatever their date
+    # (COVID pushed the end of 2019-20 into August 2020); those of articles
+    # titled by year, which two seasons read, belong to it only if their date
+    # falls in it.
+    own = [_empty_table()]
+    by_year = [_empty_table()]
     for head, prefix in zip(heads, prefixes, strict=True):
         listed = list_titles(f"{head} {prefix}", season, client, raw_dir, refresh=refresh, now=now)
         for title in listed:
             competition = _competition(title[len(head) + 1 :])
             if competition is not None:
-                parts.append(_known_clubs(parse_match_boxes(read(title)), competition))
+                found = _known_clubs(parse_match_boxes(read(title)), competition)
+                (own if head == label else by_year).append(found)
 
     coppa = parse_match_boxes(read(f"{label} Coppa Italia"))
     if coppa.empty:
         italian_title = f"Coppa Italia {season.start_year}-{season.end_year}"
         coppa = parse_italian_match_boxes(read(italian_title, language="it"))
-    parts.append(_known_clubs(coppa, "Coppa Italia"))
+    own.append(_known_clubs(coppa, "Coppa Italia"))
 
-    table = pd.concat(parts, ignore_index=True)
-    in_season = table["date"].map(lambda day: Season.containing(day.date()) == season)
-    table = table[in_season.astype(bool)]
+    dated = pd.concat(by_year, ignore_index=True)
+    in_season = dated["date"].map(lambda day: Season.containing(day.date()) == season)
+    table = pd.concat([*own, dated[in_season.astype(bool)]], ignore_index=True)
     table = table.drop_duplicates(["date", "home_team", "away_team"])
     return table.sort_values(["date", "home_team"], kind="stable").reset_index(drop=True)
+
+
+def _empty_table() -> pd.DataFrame:
+    """A table of cup matches without rows, with the columns and types of a full one."""
+    return _known_clubs(parse_match_boxes(""), "")
 
 
 def _competition(rest_of_title: str) -> str | None:
@@ -271,6 +282,9 @@ def update_cup_matches(
         season_cup_matches(season, client, raw_dir, refresh=refresh, now=now) for season in seasons
     ]
     table = pd.concat(parts, ignore_index=True)
+    # A match two seasons describe (a final played in August, in the season's
+    # article and in its own, titled by year) is kept once.
+    table = table.drop_duplicates(["date", "home_team", "away_team"], ignore_index=True)
     if matches is not None:
         current = Season.containing(now.date())
         finished = [s for s in seasons if s < current and s not in COPPA_ITALIA_GAP_SEASONS]
