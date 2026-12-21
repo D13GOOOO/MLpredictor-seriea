@@ -140,6 +140,24 @@ def test_a_season_gives_the_matches_of_italian_clubs_in_every_competition(tmp_pa
     assert not any("women" in url or "futsal" in url for url in asked)
 
 
+def test_a_season_s_own_articles_keep_matches_played_after_it(tmp_path: object) -> None:
+    """COVID pushed the end of 2019-20 into August 2020: those matches stay in 2019-20.
+
+    The date only decides the season of articles titled by year, which two
+    seasons read.
+    """
+    pages = {
+        titles_url("2019–20 UEFA"): _listing("2019–20 UEFA Champions League knockout phase"),
+        page_url("2019–20 UEFA Champions League knockout phase"): _page(
+            _box("2020-8-7", "Juventus|ITA", "2–1", "Lyon|FRA")
+        ),
+    }
+
+    cups = season_cup_matches(Season(2019), _client(FakeSession(pages)), tmp_path, now=NOW)  # type: ignore[arg-type]
+
+    assert cups[["home_team", "away_team"]].values.tolist() == [["Juventus", "Lyon"]]
+
+
 def test_an_unknown_italian_club_in_europe_stops_the_build(tmp_path: object) -> None:
     """Every Italian club in a European cup is a known club: an unknown name is an error."""
     pages = _wikipedia_2010()
