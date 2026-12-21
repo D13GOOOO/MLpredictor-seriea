@@ -171,7 +171,11 @@ def test_italian_wikipedia_fills_a_coppa_italia_without_dates(tmp_path: object) 
     cups = season_cup_matches(Season(2010), _client(FakeSession(pages)), tmp_path, now=NOW)  # type: ignore[arg-type]
 
     coppa = cups[cups["competition"] == "Coppa Italia"]
-    assert coppa[["home_team", "away_team"]].values.tolist() == [["Lazio", "Genoa"]]
+    # Lazio-Genoa from the Italian article; the final from its own article, as before.
+    assert coppa[["home_team", "away_team"]].values.tolist() == [
+        ["Lazio", "Genoa"],
+        ["Inter", "Palermo"],
+    ]
 
 
 def test_update_saves_every_season_and_load_reads_it_back(tmp_path: object) -> None:

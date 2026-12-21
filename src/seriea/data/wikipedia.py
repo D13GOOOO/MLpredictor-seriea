@@ -63,11 +63,12 @@ BOX_COLUMNS = [
 ]
 """The columns of the tables :func:`parse_match_boxes` and
 :func:`parse_italian_match_boxes` return. The countries are the three-letter
-codes of the flags European articles show beside each team (``ITA``)."""
+codes of the flags European articles show beside each team (``ITA``), written
+``{{fbaicon|ITA}}`` or, in older articles, ``{{flagicon|ITA}}``."""
 
 _BOX_START = re.compile(r"\{\{\s*(?:#invoke:\s*)?football ?box", re.IGNORECASE)
 _ITALIAN_BOX_START = re.compile(r"\{\{\s*Incontro di club", re.IGNORECASE)
-_FLAG = re.compile(r"fbaicon\s*\|\s*([A-Z]{3})\b")
+_FLAG = re.compile(r"(?:fbaicon|flagicon)\s*\|\s*([A-Z]{3})\b")
 _ITALIAN_CLUB_TEMPLATE = re.compile(r"\{\{\s*Calcio ([^|}]+)")
 _REDIRECT = re.compile(r"#REDIRECT\s*\[\[([^\]#|]+)", re.IGNORECASE)
 _START_DATE = re.compile(
@@ -188,7 +189,11 @@ def list_titles(
     path = cached_path(f"list {prefix}", raw_dir).with_suffix(".json")
     if not (path.exists() and not refresh and cache_is_fresh(path, season, now, MAX_CACHE_AGE)):
         log.info("Listing the Wikipedia articles starting with %r", prefix)
-        write_bytes_atomic(path, client.get_bytes(titles_url(prefix)))
+        try:
+            content = client.get_bytes(titles_url(prefix))
+        except NotFoundError:  # never seen from Wikipedia, but means "no articles"
+            content = b'{"query": {"allpages": []}}'
+        write_bytes_atomic(path, content)
     try:
         pages = json.loads(path.read_text(encoding="utf-8"))["query"]["allpages"]
         return [str(page["title"]) for page in pages]

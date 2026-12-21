@@ -48,6 +48,8 @@ ALIASES: dict[str, str] = {
     # Wikipedia's articles on the European cups and the Coppa Italia:
     "Inter Milan": "Inter",
     "Internazionale": "Inter",
+    "Hellas Verona": "Verona",
+    "SPAL": "Spal",
 }
 """Other spellings of known clubs, each mapped to its canonical name."""
 

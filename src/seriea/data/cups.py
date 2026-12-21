@@ -7,29 +7,30 @@ features of :mod:`seriea.context.fixtures` need. This module builds the table
 of them, season by season, from Wikipedia (see :mod:`seriea.data.wikipedia`
 and ``docs/cups.md``).
 
-**Which articles.** For each season:
-
-* every English article on that season of the European cups (Champions
-  League, UEFA Cup and Europa League, Conference League, Cup Winners' Cup),
-  found through Wikipedia's own list of titles, since their titles changed
-  over the years; women's, futsal and youth competitions are left out;
-* the articles named after a year, for the competitions titled that way
-  (Supercoppa Italiana, UEFA Super Cup, Intertoto Cup, the world club cups);
-* the English article on the Coppa Italia or, when it gives no dates, the
-  Italian one, which has the oldest editions match by match.
+**Which articles.** Titles changed over the years ("knockout stage" became
+"knockout phase", qualifying rounds were split over several articles, finals
+got articles of their own), so instead of guessing them the module asks
+Wikipedia for the list of titles starting with the season ("2010–11 UEFA")
+and with each of its two years ("2010 UEFA", "2011 Coppa Italia": the
+Supercoppa, the UEFA Super Cup, the world club cups and the finals are
+titled by year), and reads every article of the competitions in
+:data:`COMPETITIONS`, leaving out women's, youth and lower-league ones. The
+season's own article on the Coppa Italia is read in English or, when that
+gives no dates, in Italian, which has the oldest editions match by match.
 
 Each match is assigned to the season its date falls in, so a match that two
 articles describe (a final also shown on the competition's main page) is
 kept once.
 
-**Which clubs.** In European articles every club carries a flag; a club
-flagged as Italian must be one the project knows (see
+**Which clubs.** European articles flag every club with its country. A
+club flagged as Italian must be one the project knows (see
 :mod:`seriea.teams`), and an unknown name stops the build with the usual
-message on how to teach it. Domestic articles have no flags: their clubs keep
-the canonical name when they have one and their own name otherwise, and only
-matches with at least one known club are kept. As a check that no club was
-missed, :func:`check_coppa_italia` verifies that every Serie A club appears
-in its season's Coppa Italia, which all of them enter.
+message on how to teach it. Clubs without a flag (domestic articles) keep
+the canonical name when they have one and their own name otherwise; clubs
+flagged as foreign keep their own name. Only matches with at least one
+Italian or known club are kept. As a check that no club was missed,
+:func:`check_coppa_italia` verifies that every Serie A club appears in its
+season's Coppa Italia, which all of them enter.
 
 The table is saved as ``data/processed/cup_matches.parquet``, one row per
 match, and read back with :func:`load_cup_matches`.
@@ -66,45 +67,58 @@ FIRST_SEASON = Season(1995)
 Before 1995-96 neither edition of Wikipedia dates the Coppa Italia's
 matches (see ``docs/cups.md``)."""
 
-COPPA_ITALIA_GAPS = frozenset({Season(2002)})
+COPPA_ITALIA_GAP_SEASONS = frozenset({Season(2002)})
 """Seasons whose Coppa Italia neither edition of Wikipedia dates match by match.
 
 Their Coppa matches are missing from the table (see ``docs/cups.md``), so
 :func:`check_coppa_italia` is not run on them."""
+
+COPPA_ITALIA_GAP_CLUBS: dict[Season, frozenset[str]] = {Season(2005): frozenset({"Messina"})}
+"""Clubs whose Coppa Italia match neither edition of Wikipedia describes, by season."""
 
 CUP_COLUMNS = ["date", "competition", "home_team", "away_team", "home_goals", "away_goals"]
 """The columns of the table of cup matches."""
 
 CUPS_FILE_NAME = "cup_matches.parquet"
 
-EUROPEAN_COMPETITIONS: dict[str, str] = {
+COMPETITIONS: dict[str, str] = {
     "UEFA Champions League": "Champions League",
     "UEFA Cup Winners' Cup": "Cup Winners' Cup",
     "UEFA Cup": "UEFA Cup",
     "UEFA Europa League": "Europa League",
     "UEFA Europa Conference League": "Conference League",
     "UEFA Conference League": "Conference League",
-}
-"""The start of the title of each European cup's articles, and the cup's name in the table.
-
-The order matters: "UEFA Cup Winners' Cup" must be tried before "UEFA Cup"."""
-
-YEAR_COMPETITIONS: dict[str, str] = {
-    "Supercoppa Italiana": "Supercoppa Italiana",
     "UEFA Super Cup": "UEFA Super Cup",
     "UEFA Intertoto Cup": "Intertoto Cup",
+    "Supercoppa Italiana": "Supercoppa Italiana",
+    "Coppa Italia": "Coppa Italia",
     "Intercontinental Cup": "Club World Cup",
     "FIFA Club World Cup": "Club World Cup",
 }
-"""Competitions whose articles are named after a year ("2010 Supercoppa Italiana").
+"""The start of the title of each competition's articles (after the season
+or the year), and the competition's name in the table.
 
-An edition can be played in the calendar year the season starts or ends
-in (the Supercoppa has moved between August, December and January), so both
-years are read. The Supercoppa's recent articles are named after the season
-instead, and that title is read too."""
+The order matters: "UEFA Cup Winners' Cup" must be tried before "UEFA Cup"."""
 
-_LEFT_OUT = re.compile(r"Women|Futsal|Youth|Regions|U-1\d|U-2\d")
-"""European articles about other competitions with a similar title."""
+SEASON_PREFIXES = ("UEFA", "Supercoppa Italiana")
+"""The titles listed after the season ("2010–11 UEFA ..."); the Coppa Italia's
+own article is read apart (see the module's description)."""
+
+YEAR_PREFIXES = (
+    "UEFA",
+    "Supercoppa Italiana",
+    "Coppa Italia",
+    "Intercontinental Cup",
+    "FIFA Club World Cup",
+)
+"""The titles listed after each of the season's two years ("2011 Coppa Italia final")."""
+
+_LEFT_OUT = re.compile(
+    r"women|futsal|youth|regions|primavera|serie c|serie d|lega pro|dilettanti"
+    r"|u-\d\d|under-\d\d",
+    re.IGNORECASE,
+)
+"""Articles about other competitions with a similar title."""
 
 
 def wikipedia_season(season: Season) -> str:
@@ -152,25 +166,23 @@ def season_cup_matches(
             title, season, client, raw_dir, language=language, refresh=refresh, now=now
         )
 
+    heads = [label] * len(SEASON_PREFIXES) + [
+        str(year) for year in (season.start_year, season.end_year) for _ in YEAR_PREFIXES
+    ]
+    prefixes = [*SEASON_PREFIXES, *YEAR_PREFIXES, *YEAR_PREFIXES]
     parts = []
-    for title in list_titles(f"{label} UEFA", season, client, raw_dir, refresh=refresh, now=now):
-        competition = _european_competition(title[len(label) + 1 :])
-        if competition is not None:
-            parts.append(_european(parse_match_boxes(read(title)), competition))
-
-    years = (season.start_year, season.end_year)
-    for name, competition in YEAR_COMPETITIONS.items():
-        titles = [f"{year} {name}" for year in years]
-        if name == "Supercoppa Italiana":
-            titles.append(f"{label} {name}")
-        for title in titles:
-            parts.append(_domestic_or_world(parse_match_boxes(read(title)), competition))
+    for head, prefix in zip(heads, prefixes, strict=True):
+        listed = list_titles(f"{head} {prefix}", season, client, raw_dir, refresh=refresh, now=now)
+        for title in listed:
+            competition = _competition(title[len(head) + 1 :])
+            if competition is not None:
+                parts.append(_known_clubs(parse_match_boxes(read(title)), competition))
 
     coppa = parse_match_boxes(read(f"{label} Coppa Italia"))
     if coppa.empty:
         italian_title = f"Coppa Italia {season.start_year}-{season.end_year}"
         coppa = parse_italian_match_boxes(read(italian_title, language="it"))
-    parts.append(_domestic_or_world(coppa, "Coppa Italia"))
+    parts.append(_known_clubs(coppa, "Coppa Italia"))
 
     table = pd.concat(parts, ignore_index=True)
     in_season = table["date"].map(lambda day: Season.containing(day.date()) == season)
@@ -179,44 +191,36 @@ def season_cup_matches(
     return table.sort_values(["date", "home_team"], kind="stable").reset_index(drop=True)
 
 
-def _european_competition(rest_of_title: str) -> str | None:
-    """The European cup an article is about, or ``None`` for articles not wanted."""
+def _competition(rest_of_title: str) -> str | None:
+    """The competition an article is about, or ``None`` for articles not wanted."""
     if _LEFT_OUT.search(rest_of_title):
         return None
-    for start, competition in EUROPEAN_COMPETITIONS.items():
+    for start, competition in COMPETITIONS.items():
         if rest_of_title == start or rest_of_title.startswith(start + " "):
             return competition
     return None
 
 
-def _european(boxes: pd.DataFrame, competition: str) -> pd.DataFrame:
-    """The matches of Italian clubs in a European article, under their canonical names.
+def _known_clubs(boxes: pd.DataFrame, competition: str) -> pd.DataFrame:
+    """The matches of Italian or known clubs in an article, under their canonical names.
+
+    A club flagged as Italian must be known; a club without a flag takes its
+    canonical name if it has one; a club flagged as foreign keeps its name.
 
     Raises:
         UnknownTeamError: If a club flagged as Italian is not known.
     """
     table = boxes.copy()
+    involved = pd.Series(False, index=table.index)
     for side in ("home", "away"):
-        italian = (table[f"{side}_country"] == "ITA").fillna(False).astype(bool)
+        country = table[f"{side}_country"]
+        italian = (country == "ITA").fillna(False).astype(bool)
+        unflagged = country.isna().to_numpy()
         table.loc[italian, f"{side}_team"] = canonical_teams(table.loc[italian, f"{side}_team"])
-    involved = (table["home_country"] == "ITA") | (table["away_country"] == "ITA")
-    table = table[involved.fillna(False).astype(bool)]
-    return _with_competition(table, competition)
-
-
-def _domestic_or_world(boxes: pd.DataFrame, competition: str) -> pd.DataFrame:
-    """The matches of known clubs in an article without (or with) flags.
-
-    Clubs keep their canonical name when they have one and their own name
-    otherwise; a match without any known club is left out.
-    """
-    table = boxes.copy()
-    known = pd.Series(False, index=table.index)
-    for side in ("home", "away"):
-        names = table[f"{side}_team"].map(_canonical_or_none)
-        known |= names.notna()
-        table[f"{side}_team"] = names.fillna(table[f"{side}_team"])
-    return _with_competition(table[known], competition)
+        known = table[f"{side}_team"].map(_canonical_or_none).where(unflagged)
+        table[f"{side}_team"] = known.fillna(table[f"{side}_team"])
+        involved |= italian | known.notna()
+    return _with_competition(table[involved], competition)
 
 
 def _canonical_or_none(name: str) -> str | None:
@@ -247,7 +251,7 @@ def update_cup_matches(
         seasons: The seasons to include.
         matches: The Serie A match table. When given, the Coppa Italia of
             every finished season (except the known gaps,
-            :data:`COPPA_ITALIA_GAPS`) is checked with
+            :data:`COPPA_ITALIA_GAP_SEASONS`) is checked with
             :func:`check_coppa_italia` before anything is saved, so a failed
             build never replaces a good table.
         data_dir: The root data folder (tests use a temporary folder).
@@ -269,7 +273,7 @@ def update_cup_matches(
     table = pd.concat(parts, ignore_index=True)
     if matches is not None:
         current = Season.containing(now.date())
-        finished = [s for s in seasons if s < current and s not in COPPA_ITALIA_GAPS]
+        finished = [s for s in seasons if s < current and s not in COPPA_ITALIA_GAP_SEASONS]
         check_coppa_italia(table, matches, finished)
     write_parquet_atomic(table, cups_path(data_dir))
     log.info("Saved %d cup matches to %s", len(table), cups_path(data_dir))
@@ -295,7 +299,8 @@ def check_coppa_italia(
 
     All Serie A clubs enter the Coppa Italia, so a club without any match
     there means that its name was not recognised or that an article was
-    missed: the check guards the table against both.
+    missed: the check guards the table against both. The clubs of
+    :data:`COPPA_ITALIA_GAP_CLUBS`, known to be missing, are excused.
 
     Args:
         cups: The table of cup matches.
@@ -315,7 +320,7 @@ def check_coppa_italia(
         clubs = set(league["home_team"]) | set(league["away_team"])
         played = coppa[coppa_season == label]
         found = set(played["home_team"]) | set(played["away_team"])
-        missing = sorted(clubs - found)
+        missing = sorted(clubs - found - COPPA_ITALIA_GAP_CLUBS.get(season, frozenset()))
         if missing:
             problems.append(f"{label}: no Coppa Italia match for {', '.join(missing)}")
     if problems:
