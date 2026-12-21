@@ -8,11 +8,11 @@ expected goals can be checked against the ones that generated the scores.
 import numpy as np
 import pandas as pd
 import pytest
-from seriea.models.market import MARKET_GOAL_COLUMNS, MarketModel, implied_goals
 
 from seriea.evaluation.backtest import walk_forward
 from seriea.models.bookmakers import implied_over_probability, implied_probabilities
 from seriea.models.dixon_coles import DixonColesModel
+from seriea.models.market import MARKET_GOAL_COLUMNS, MarketModel, implied_goals
 from seriea.models.scores import (
     dixon_coles_correction,
     over_probability,
@@ -54,20 +54,29 @@ def test_matches_without_prices_get_no_implied_goals() -> None:
 
 
 def _forecasts(model: object, matches: pd.DataFrame) -> pd.DataFrame:
-    return walk_forward(matches, model, [Season(2013)])  # type: ignore[arg-type]
+    return walk_forward(matches, model, [Season(2012)])  # type: ignore[arg-type]
 
 
 def test_the_market_alone_reproduces_the_bookmakers_probabilities() -> None:
-    """With the model's share at zero the forecast is the market's own, margin removed."""
-    matches = synthetic_league(seasons=3, rho=-0.05)
+    """With the model's share at zero the forecast is the market's own, margin removed.
+
+    A league of sixteen teams, so that the ``rho`` learned from the scores is
+    close to the true one: with a wrong ``rho`` no two expected goals can
+    match all three prices (six teams' thirty matches a season are too few).
+    """
+    matches = synthetic_league(seasons=3, teams=16, rho=-0.05)
+    matches = matches.sort_values("date", kind="stable").reset_index(drop=True)
     forecast = _forecasts(MarketModel(weight=0.0), matches)
 
     season = matches.loc[forecast.index]
     market = implied_probabilities(season[["odds_avg_home", "odds_avg_draw", "odds_avg_away"]])
     usable = forecast.notna().all(axis=1).to_numpy()
     assert usable.mean() > 0.9
-    # Home and away win are matched exactly; the draw follows from them.
-    assert forecast.to_numpy()[usable] == pytest.approx(market[usable], abs=0.01)
+    # Three prices, two expected goals and a rho learned from the scores, not
+    # from the market: the fit is close, not exact, and least so on the draw.
+    gaps = np.abs(forecast.to_numpy()[usable] - market[usable])
+    assert gaps.mean(axis=0).max() < 0.01
+    assert gaps.max() < 0.025
 
 
 def test_the_model_alone_is_dixon_coles() -> None:
@@ -106,7 +115,7 @@ def test_the_market_s_goals_are_close_to_the_truth_in_the_synthetic_league() -> 
 
 
 def test_the_market_s_goals_use_only_the_match_s_own_prices() -> None:
-    """No look-ahead: cutting the table short leaves the market goals of earlier matches unchanged."""
+    """No look-ahead: cutting the table short leaves earlier matches' market goals unchanged."""
     matches = synthetic_league(seasons=2)
     full = MarketModel().add_features(matches)
     for cut in (40, 200, 300):
