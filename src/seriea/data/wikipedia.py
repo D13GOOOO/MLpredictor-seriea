@@ -172,24 +172,45 @@ def parse_match_boxes(text: str) -> pd.DataFrame:
 
 
 def _fields(box: str) -> dict[str, str]:
-    """The named fields of a football box (``|name = value``), up to its end.
+    """The named fields of a football box (``|name = value``).
 
-    A field's value runs to the next line that starts a new field, so values
-    spread over several lines (the list of scorers) stay whole. The box is
-    cut at the first line that closes it (``}}`` alone), so text after the
-    box is not taken for one of its fields.
+    The box is read up to the braces that close it, counting the links
+    (``[[ ]]``) and templates (``{{ }}``) opened and closed inside it, so text
+    after the box is never taken for one of its fields. Fields are separated
+    where MediaWiki separates them: at each ``|`` outside any link or
+    template. A value may therefore span several lines (the list of scorers)
+    and a line may hold several fields (``|id=|date = 8 August 2010``).
     """
+    pieces: list[str] = []
+    current: list[str] = []
+    depth = 0  # how many links and templates are open, the box's own included
+    index = 0
+    while index < len(box):
+        pair = box[index : index + 2]
+        if pair in ("{{", "[["):
+            depth += 1
+        elif pair in ("}}", "]]"):
+            depth -= 1
+            if depth == 0:
+                break  # the end of the box itself
+        elif box[index] == "|" and depth == 1:
+            pieces.append("".join(current))
+            current = []
+            index += 1
+            continue
+        else:
+            current.append(box[index])
+            index += 1
+            continue
+        current.append(pair)
+        index += 2
+    pieces.append("".join(current))
+
     fields: dict[str, str] = {}
-    name: str | None = None
-    for line in box.splitlines()[1:]:
-        if line.strip() == "}}":
-            break
-        field = re.match(r"\s*\|\s*([A-Za-z0-9_]+)\s*=(.*)", line)
-        if field:
-            name = field.group(1).lower()
-            fields[name] = field.group(2)
-        elif name is not None:
-            fields[name] += "\n" + line
+    for piece in pieces[1:]:  # the first piece is the template's own name
+        name, equals, value = piece.partition("=")
+        if equals and re.fullmatch(r"\s*[A-Za-z0-9_]+\s*", name):
+            fields[name.strip().lower()] = value
     return fields
 
 
@@ -211,7 +232,9 @@ def _date(value: str) -> pd.Timestamp | None:
 def _team(value: str) -> str:
     """The team's name as the article shows it: the label of its link, without flags or bold."""
     link = _LINK.search(_REFERENCE.sub("", value))
-    return (link.group(1) if link else _clean(value)).replace("'''", "").strip()
+    name = (link.group(1) if link else _clean(value)).replace("'''", "")
+    # An unlinked name may carry its division in brackets: "AZ Picerno (4)".
+    return re.sub(r"\s*\(\d\)\s*$", "", name).strip()
 
 
 def _score(value: str) -> tuple[int, int] | None:
