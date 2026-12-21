@@ -104,6 +104,28 @@ def test_dates_written_in_plain_text_are_read_too() -> None:
     assert boxes["away_goals"].tolist() == [1, 2]
 
 
+def test_fields_sharing_a_line_are_separated() -> None:
+    """Some editors write several fields on one line (``|id=|date = ...``, ``|goals1=|team2 =``).
+
+    Fields are separated where MediaWiki separates them: at every ``|`` that
+    is not inside a link or a template. An unlinked name loses the division
+    shown in brackets after it.
+    """
+    box = """
+{{Football box collapsible
+|id=|date = 29 July 2018
+|team1 = [[Casertana F.C.|Casertana]] (3)
+|round=|score = 2–0
+|goals1=|team2 = '''AZ Picerno (4)'''
+}}
+"""
+    boxes = parse_match_boxes(box)
+
+    assert boxes.loc[0, "date"] == pd.Timestamp("2018-07-29")
+    assert (boxes.loc[0, "home_team"], boxes.loc[0, "away_team"]) == ("Casertana", "AZ Picerno")
+    assert (boxes.loc[0, "home_goals"], boxes.loc[0, "away_goals"]) == (2, 0)
+
+
 def test_a_match_not_played_yet_has_no_goals() -> None:
     """Scheduled matches matter too (a coming cup match is known in advance): no score yet."""
     boxes = parse_match_boxes(FUTURE_BOX)
