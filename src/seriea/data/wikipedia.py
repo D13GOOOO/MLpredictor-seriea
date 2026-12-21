@@ -438,7 +438,8 @@ def _date(value: str) -> pd.Timestamp | None:
 def _italian_date(day_and_month: str, year: str) -> pd.Timestamp | None:
     """The date of an Italian box: ``19 agosto`` (or ``1º novembre``) and the year apart."""
     found = re.match(r"\s*(\d{1,2})º?\s+([a-z]+)", day_and_month.lower())
-    if found is None or found.group(2) not in _ITALIAN_MONTHS or not year.strip().isdigit():
+    year = _clean(year)  # editors may cite a source right after the year
+    if found is None or found.group(2) not in _ITALIAN_MONTHS or not year.isdigit():
         return None
     return pd.Timestamp(
         year=int(year), month=_ITALIAN_MONTHS[found.group(2)], day=int(found.group(1))
