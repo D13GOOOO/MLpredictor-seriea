@@ -33,6 +33,9 @@ def test_evaluate_prints_the_comparison(
     # The goals models are compared with the bookmakers on over/under too.
     over_under = output.split("More than 2.5 goals")[1]
     assert "dixon-coles" in over_under
+    # The model + market track comes last, in a section of its own.
+    market = output.split("Model + market track")[1]
+    assert "market goals (avg)" in market
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(
