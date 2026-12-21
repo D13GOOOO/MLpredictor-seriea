@@ -303,6 +303,24 @@ def test_the_scorers_of_italian_boxes_are_read_with_their_goals() -> None:
     assert goals["away_team"].tolist()[-1] == "Juventus"
 
 
+def test_an_italian_year_followed_by_a_reference_is_read() -> None:
+    """Editors cite a source right after the year (the matches moved by COVID in 2020)."""
+    box = """
+{{Incontro di club
+|Giornomese = 20 giugno
+|Anno = 2020<ref name="rinvio">{{cita web|url=https://example.org|titolo=Rinvio}}</ref>
+|Turno = 27ª giornata
+|Squadra 1 = Torino
+|Squadra 2 = Parma
+|Punteggio 1 = 1
+|Punteggio 2 = 1
+|Marcatori 1 = [[Andrea Belotti]] {{Goal|90|rig.}}
+}}
+"""
+    assert parse_italian_match_boxes(box)["date"].tolist() == [pd.Timestamp("2020-06-20")]
+    assert parse_italian_goals(box)["player"].tolist() == ["Andrea Belotti"]
+
+
 def test_a_page_without_scorers_gives_an_empty_table_with_the_columns() -> None:
     goals = parse_italian_goals("No boxes here.")
 
