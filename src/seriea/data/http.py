@@ -45,6 +45,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset(
         "www.football-data.co.uk",  # same site; it redirects to the address above
         "web.archive.org",  # the Internet Archive, for Understat's historical xG
         "archive-api.open-meteo.com",  # Open-Meteo, the weather at each match
+        "en.wikipedia.org",  # Wikipedia, the matches of the European cups and the Coppa Italia
     }
 )
 """The sites the client may contact unless told otherwise.
