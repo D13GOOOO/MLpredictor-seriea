@@ -127,6 +127,20 @@ Before saving, `src/seriea/data/validation.py` checks that:
 
 Any failure stops `seriea update` with a list of the offending matches.
 
+## Other tables
+
+`seriea update` also builds two tables beside the match table, used by the
+context features (`docs/context.md`, `docs/cups.md`):
+
+| File | Read with | One row per | Source |
+|---|---|---|---|
+| `data/processed/weather.parquet` | `load_weather()` (`seriea.data.weather`) | match: the day's highest temperature, rain and strongest wind at the home stadium | Open-Meteo's archive |
+| `data/processed/cup_matches.parquet` | `load_cup_matches()` (`seriea.data.cups`) | match of a Serie A club in another competition since 1995-96: date, competition, teams (canonical names for Serie A clubs), goals (empty if not played yet) | Wikipedia |
+
+The cup table is checked before it is saved: every Serie A club of every
+finished season must appear in its Coppa Italia, apart from the known gaps
+listed in `docs/cups.md`.
+
 ## Caching
 
 Raw files are kept in `data/raw/football_data/` exactly as downloaded. A file
@@ -135,3 +149,7 @@ it was fetched and it is older than 6 hours, or if you pass `--refresh`.
 
 Understat data is kept in `data/raw/understat/` and reused forever, because
 archived copies cannot change; `--refresh` searches the Archive again.
+
+Wikipedia's articles and lists of titles are kept in `data/raw/wikipedia/`,
+by the same rule as football-data.co.uk's files: forever once their season
+is over, for 6 hours while it is running.

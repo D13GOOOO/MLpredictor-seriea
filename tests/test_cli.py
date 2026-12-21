@@ -126,6 +126,8 @@ def test_select_context_reports_every_group(
     monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
     no_weather = pd.DataFrame(columns=["match_id", "temperature_max", "precipitation", "wind_max"])
     monkeypatch.setattr(cli, "load_weather", lambda: no_weather)
+    no_cups = pd.DataFrame(columns=["date", "competition", "home_team", "away_team"])
+    monkeypatch.setattr(cli, "load_cup_matches", lambda: no_cups.astype({"date": "datetime64[ns]"}))
 
     assert cli.main(["select-context", "--from", "2012-13", "--to", "2012-13"]) == 0
 

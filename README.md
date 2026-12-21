@@ -26,7 +26,8 @@ python -m venv .venv
 pip install --require-hashes -r requirements-dev.txt
 pip install --no-deps -e .
 
-seriea update            # download every Serie A season since 1993-94 (about a minute the first time)
+seriea update            # every Serie A season since 1993-94, the weather and the cup matches
+                         # (about 20 minutes the first time, a minute afterwards)
 seriea info              # season-by-season overview of what was downloaded
 seriea ratings           # current Elo ratings of the teams
 seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
@@ -34,7 +35,8 @@ seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (a
 seriea tune-recency      # search how fast old matches should fade, on the same seasons
 seriea tune-poisson      # search the Poisson model's window and ridge (a few minutes)
 seriea tune-dixon-coles  # the same for Dixon–Coles, half-life included (about 20 minutes)
-seriea select-context    # which context features (rest, standings, travel, weather) clearly help
+seriea select-context    # which context features (rest, standings, travel, weather,
+                         # cup fatigue) clearly help
 ```
 
 From Python or a notebook:
@@ -62,8 +64,8 @@ flowchart TB
         FD["football-data.co.uk<br/>results · match stats · odds"]
         IA["Internet Archive<br/>archived Understat xG"]
         FX["Fixture list<br/>phase 12"]
-        WD["Wikidata · Open-Meteo<br/>stadiums · weather"]
-        MORE["Europe · players<br/>markets<br/>phases 7.3–7.5"]
+        WD["Wikidata · Open-Meteo · Wikipedia<br/>stadiums · weather<br/>cup matches"]
+        MORE["Players · markets<br/>phases 7.4–7.5"]
         FD ~~~ IA ~~~ WD ~~~ FX ~~~ MORE
     end
 
@@ -80,7 +82,7 @@ flowchart TB
         direction LR
         ELO["Elo ratings<br/>online updates · carry-over"]
         DECAY["Time-decay weights<br/>exponential half-life"]
-        CTX["Context covariates<br/>rest · standings<br/>travel · weather<br/>fixed selection rule"]
+        CTX["Context covariates<br/>rest · standings · travel<br/>weather · cup fatigue<br/>fixed selection rule"]
         FT["Feature table<br/>form · rolling xG<br/>phase 9"]
         ELO ~~~ DECAY ~~~ CTX ~~~ FT
     end
@@ -179,7 +181,8 @@ interfaces nothing about how a model is fitted.
    **Elo ratings** are an *online learning* algorithm, updated after every
    match, with *regression to the mean* over the summer. **Time-decay
    weights** make old matches count less, halving every *half-life*.
-   **Context covariates** (rest, standings, travel, weather) describe the
+   **Context covariates** (rest, standings, travel, weather, fatigue from
+   the European and cup matches) describe the
    circumstances of a match, and enter a model only if they pass a
    selection rule fixed in advance. Tests enforce the rule against
    look-ahead by truncating the history and checking that nothing already
@@ -415,7 +418,7 @@ pull request:
 |---|---|
 | 7.1 Source survey ✅ | Done: [docs/sources.md](docs/sources.md). Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
 | 7.2 Context ✅ | Done: [docs/context.md](docs/context.md). Rest days, the standings situation, the away side's travel (stadiums from Wikidata) and the weather (Open-Meteo), as covariates of the goals models, judged by a fixed rule: none of them helps enough to be kept. Coaches were left out after measuring Wikidata's coverage (35% in the tuning seasons) |
-| 7.3 European and cup matches | Fixtures and results of the UEFA competitions and the Coppa Italia: rest days, rotation risk, form in Europe |
+| 7.3 European and cup matches ✅ | Done: [docs/cups.md](docs/cups.md). Every match of Serie A clubs in the European cups, the Coppa Italia and the Supercoppa since 1995-96 (4,245, fixtures to come included), read from Wikipedia's match boxes after openfootball and football-data.org's free tier proved too incomplete, and checked against both. Rest across all competitions and the days to the next cup match vary far more than rest in Serie A alone, and show the expected effect (about 5% fewer goals for a tired side), but too small to pass the selection rule |
 | 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
 | 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
 
@@ -472,9 +475,12 @@ src/seriea/
 │   ├── validation.py     sanity checks on the match table
 │   ├── pipeline.py       update_matches() / load_matches()
 │   ├── weather.py        the weather at each match, from Open-Meteo
+│   ├── wikipedia.py      reading match boxes out of Wikipedia's articles
+│   ├── cups.py           the clubs' matches in the European cups and the Coppa Italia
 │   └── summary.py        overviews for the CLI and notebooks
 ├── context/          circumstances of a match, as covariates for the goals models
 │   ├── schedule.py       rest days
+│   ├── fixtures.py       rest across all competitions, days to the next cup match
 │   ├── standings.py      what each side still has to play for
 │   ├── travel.py         stadium coordinates and the away side's travel
 │   └── weather.py        rain, heat and wind
@@ -542,10 +548,11 @@ correction for low scores fixes the share of draws (from 23.6% to 24.8%,
 against 25.3% observed) without moving the RPS.
 
 Phase 7.2 tried the circumstances of each match (rest, standings, travel,
-weather) as covariates of the Dixon–Coles model: none improved the forecasts
-by the margin the selection rule requires, so none is used. The details are
-in [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md)
-and [docs/context.md](docs/context.md).
+weather) as covariates of the Dixon–Coles model, and phase 7.3 the fatigue
+of the European and cup matches: none improved the forecasts by the margin
+the selection rule requires, so none is used. The details are in
+[docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
+[docs/context.md](docs/context.md) and [docs/cups.md](docs/cups.md).
 
 ## Data sources
 
@@ -561,6 +568,12 @@ and [docs/context.md](docs/context.md).
 - [Open-Meteo](https://open-meteo.com/): the weather at each match, from its
   historical archive. Weather data by Open-Meteo.com, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Wikipedia](https://en.wikipedia.org/) (English, and Italian for the oldest
+  editions of the Coppa Italia): the dates and scores of the matches Serie A
+  clubs played in the European cups, the Coppa Italia and the Supercoppa
+  since 1995-96, read from its articles' match boxes. Wikipedia's text is
+  licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
+  the project takes only facts from it.
 
 The full survey of the sources considered, used or not, is in
 [docs/sources.md](docs/sources.md).

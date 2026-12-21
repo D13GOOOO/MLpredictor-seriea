@@ -39,7 +39,7 @@ from typing import Literal
 import pandas as pd
 
 from seriea.data.http import HttpClient
-from seriea.data.storage import modified_at, write_bytes_atomic
+from seriea.data.storage import cache_is_fresh, write_bytes_atomic
 from seriea.seasons import Season
 from seriea.teams import canonical_teams
 
@@ -246,24 +246,13 @@ def fetch_season(
     """
     now = now or datetime.now(tz=UTC)
     path = cached_path(season, raw_dir)
-    if path.exists() and not refresh and _cache_is_fresh(path, season, now):
+    if path.exists() and not refresh and cache_is_fresh(path, season, now, MAX_CACHE_AGE):
         log.debug("Using cached %s", path)
         return path
 
     log.info("Downloading %s from football-data.co.uk", season)
     write_bytes_atomic(path, client.get_bytes(season_url(season)))
     return path
-
-
-def _cache_is_fresh(path: Path, season: Season, now: datetime) -> bool:
-    """Decide whether the copy at ``path`` can be reused (rules in :func:`fetch_season`).
-
-    The download time is read from the file's "last modified" timestamp, which
-    the operating system updates every time we write the file.
-    """
-    downloaded = modified_at(path)
-    downloaded_after_season = downloaded.date() > season.last_possible_date
-    return downloaded_after_season or now - downloaded < MAX_CACHE_AGE
 
 
 # --- Parsing ---------------------------------------------------------------------

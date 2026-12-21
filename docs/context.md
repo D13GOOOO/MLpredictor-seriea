@@ -94,7 +94,8 @@ seasons.
 - **Rest** changes nothing. Between Serie A matches alone, rest hardly
   varies: almost every team plays every three or seven days. It should
   matter more once European and cup matches are counted (sub-phase 7.3),
-  which is where the real differences in fatigue are.
+  which is where the real differences in fatigue are. *Sub-phase 7.3
+  counted them: still not enough to help (see `docs/cups.md`).*
 - **The standings** make the forecasts slightly worse: two more effects to
   learn, and no information the strengths did not already carry. Teams
   "with nothing to play for" do not seem to play differently enough to show.

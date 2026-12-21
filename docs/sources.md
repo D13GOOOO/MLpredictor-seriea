@@ -36,8 +36,9 @@ settled before any code depends on them.
 |---|---|---|---|---|
 | **football-data.co.uk** (already used) | Asian handicap odds, closing odds for every market, Betfair Exchange prices | Handicap odds from 2003-04; closing 1X2 (Pinnacle) 2012-13 to 2025-26; closing odds for all markets and the market handicap line from 2019-20 | Free ("My data is free"); no explicit licence | **Use**, sub-phase 7.4 |
 | **Our own match table** | Standings situation, what is at stake, schedule within Serie A | Every season | Ours | **Use**, 7.2 |
-| **openfootball/champions-league** | Match-by-match results of the Champions League, Europa League and Conference League | Seasons 2011-12 to 2025-26 | CC0 (public domain) | **Use**, 7.3; gaps before 2011 and for 2026-27 |
-| **football-data.org**, free tier | Serie A and Champions League fixtures and results, current season included | Unverified depth | Free with registration, 10 calls a minute; terms to be read at sign-up | **Use** for current-season European fixtures, 7.3 (and the fixture list, phase 12) |
+| **Wikipedia** (added in 7.3) | Every match of the European cups, the Coppa Italia and the Supercoppa, with dates, fixtures to come included | Every season of the European cups; Coppa Italia from 1995-96 (one gap) | CC BY-SA 4.0 | **Used**, 7.3 (see `docs/cups.md`) |
+| **openfootball/champions-league** | Match-by-match results of the Champions League, Europa League and Conference League | Champions League 2011-12 to 2025-26; Europa League only from 2020-21, Conference League from 2021-22 (checked in 7.3) | CC0 (public domain) | **Cross-check only**, 7.3: too incomplete |
+| **football-data.org**, free tier | Serie A and Champions League fixtures and results, current season included | Champions League: current season and the two before; nothing else past (tested in 7.3) | Free with registration, 10 calls a minute; attribution required | **Cross-check** in 7.3; the fixture list, phase 12 |
 | **Wikidata** | Head coaches with start and end dates (property P286), stadium locations | Varies by club | CC0 | **Use**, 7.2, cross-checked by hand |
 | **Open-Meteo** historical weather | Temperature, rain and wind at the stadium at kick-off | Archive back to 1940 (third-party claim, unverified) | CC BY 4.0; free for non-commercial use | **Try**, 7.2; little expected |
 | **FiveThirtyEight** SPI | xG, non-shot xG, game-state-adjusted scores, match importance | 2016-17 to 2022-23; no updates since June 2023 | CC BY 4.0 | **Research only**: ends in 2023 |
@@ -96,7 +97,11 @@ seasons 2011-12 to 2025-26, in a plain text format with dates, results and
 scorers. `openfootball/italy` holds Serie A from 2013-14 and describes itself
 as covering the Coppa Italia too (not yet verified file by file). Both are
 dedicated to the public domain. Gaps: the seasons before 2011-12 (half of the
-tuning seasons) and the current season. → **Sub-phase 7.3**.
+tuning seasons) and the current season. → **Sub-phase 7.3**. *Checked file
+by file in 7.3: the Europa League appears only from 2020-21, the Conference
+League from 2021-22 and the Coppa Italia for 2020-21 to 2024-25 only, too
+little to count a club's matches; Wikipedia replaced it, and openfootball
+served to check Wikipedia's dates.*
 
 **football-data.org, free tier.** Twelve competitions, including Serie A and
 the Champions League, with fixtures and results of the current season, for
@@ -104,7 +109,13 @@ free after registering, at up to 10 requests a minute. It can fill the
 current-season gap of openfootball for the Champions League, and is a
 candidate for the fixture list of phase 12. The Europa League, the Conference
 League and the Coppa Italia are not in the free list. Its terms are to be
-read when registering. → **Sub-phase 7.3**.
+read when registering. → **Sub-phase 7.3**. *Tested with a free key in 7.3:
+past seasons are limited to the two before the current one, and only for
+the Champions League. Its terms ask for the credit "Football data provided
+by the Football-Data.org API" wherever its data is shown, allow one
+application per key and forbid keys in code repositories. It served to check
+Wikipedia's dates of the current Champions League; its fixture list of
+Serie A remains the candidate for phase 12.*
 
 **Wikidata (CC0).** Clubs carry their head coaches (property P286) with start
 and end dates as qualifiers, and stadiums their coordinates. Completeness
@@ -181,7 +192,8 @@ Taken in this survey:
    football-data.org's free tier for the current season. The gap before
    2011-12 means the tuning seasons can only be partly used for European
    fatigue; sub-phase 7.3 looks for an open source of older European results
-   first.
+   first. *It found one: Wikipedia covers every competition and season, and
+   replaced both (see `docs/cups.md`).*
 3. **Sub-phase 7.4** uses football-data.co.uk's columns we already download,
    as the separate *model + market* track.
 4. Research-only sources may be used in analyses and notebooks, never as

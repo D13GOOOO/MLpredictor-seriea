@@ -15,10 +15,12 @@ one, never something in between.
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+
+from seriea.seasons import Season
 
 
 def write_bytes_atomic(path: Path, content: bytes) -> None:
@@ -55,3 +57,19 @@ def modified_at(path: Path) -> datetime:
     regardless of the computer's local time zone or daylight saving.
     """
     return datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+
+
+def cache_is_fresh(path: Path, season: Season, now: datetime, max_age: timedelta) -> bool:
+    """Decide whether a downloaded copy of a file about ``season`` can be reused.
+
+    The rule every downloader in the project follows: a copy is good forever
+    if it was downloaded after the season had ended, since the file cannot
+    change any more; otherwise it is good while it is younger than
+    ``max_age``, because the season may still be running.
+
+    The download time is read from the file's "last modified" timestamp, which
+    the operating system updates every time we write the file.
+    """
+    downloaded = modified_at(path)
+    downloaded_after_season = downloaded.date() > season.last_possible_date
+    return downloaded_after_season or now - downloaded < max_age
