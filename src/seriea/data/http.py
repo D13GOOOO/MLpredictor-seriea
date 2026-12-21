@@ -46,6 +46,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset(
         "web.archive.org",  # the Internet Archive, for Understat's historical xG
         "archive-api.open-meteo.com",  # Open-Meteo, the weather at each match
         "en.wikipedia.org",  # Wikipedia, the matches of the European cups and the Coppa Italia
+        "it.wikipedia.org",  # Italian Wikipedia, for the oldest Coppa Italia seasons
     }
 )
 """The sites the client may contact unless told otherwise.

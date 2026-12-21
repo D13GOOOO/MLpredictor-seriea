@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
@@ -39,8 +40,9 @@ from seriea.seasons import Season
 
 log = logging.getLogger(__name__)
 
-HOST = "en.wikipedia.org"
-WIKIPEDIA_URL = f"https://{HOST}/w/index.php"
+LANGUAGES = ("en", "it")
+"""The editions of Wikipedia the project reads: English, and Italian for the
+Coppa Italia seasons the English edition gives without dates."""
 
 MAX_CACHE_AGE = timedelta(hours=6)
 """How long the copy of an article of the running season is reused."""
@@ -48,10 +50,23 @@ MAX_CACHE_AGE = timedelta(hours=6)
 MAX_REDIRECTS = 3
 """How many Wikipedia redirects in a row are followed."""
 
-BOX_COLUMNS = ["date", "home_team", "away_team", "home_goals", "away_goals"]
-"""The columns of the table :func:`parse_match_boxes` returns."""
+BOX_COLUMNS = [
+    "date",
+    "home_team",
+    "away_team",
+    "home_goals",
+    "away_goals",
+    "home_country",
+    "away_country",
+]
+"""The columns of the tables :func:`parse_match_boxes` and
+:func:`parse_italian_match_boxes` return. The countries are the three-letter
+codes of the flags European articles show beside each team (``ITA``)."""
 
 _BOX_START = re.compile(r"\{\{\s*(?:#invoke:\s*)?football ?box", re.IGNORECASE)
+_ITALIAN_BOX_START = re.compile(r"\{\{\s*Incontro di club", re.IGNORECASE)
+_FLAG = re.compile(r"fbaicon\s*\|\s*([A-Z]{3})\b")
+_ITALIAN_CLUB_TEMPLATE = re.compile(r"\{\{\s*Calcio ([^|}]+)")
 _REDIRECT = re.compile(r"#REDIRECT\s*\[\[([^\]#|]+)", re.IGNORECASE)
 _START_DATE = re.compile(
     r"\{\{\s*start date\s*\|\s*(\d{4})\s*\|\s*(\d{1,2})\s*\|\s*(\d{1,2})", re.IGNORECASE
@@ -61,20 +76,31 @@ _TEMPLATE = re.compile(r"\{\{[^{}]*\}\}")
 _REFERENCE = re.compile(r"<ref[^>/]*/>|<ref[^>]*>.*?</ref>", re.DOTALL)
 _SCORE = re.compile(r"(?<!\d)(\d{1,2})\s*[–—-]\s*(\d{1,2})(?!\d)")
 _PLAIN_DATE_FORMATS = ("%d %B %Y", "%B %d, %Y", "%B %d %Y", "%Y-%m-%d", "%d %b %Y", "%b %d, %Y")
+_ITALIAN_MONTHS = {
+    "gennaio": 1, "febbraio": 2, "marzo": 3, "aprile": 4, "maggio": 5, "giugno": 6,
+    "luglio": 7, "agosto": 8, "settembre": 9, "ottobre": 10, "novembre": 11, "dicembre": 12,
+}  # fmt: skip
 
 
 # --- Downloading ---------------------------------------------------------------------
 
 
-def page_url(title: str) -> str:
-    """The address of the raw wikitext of the article called ``title``."""
-    return f"{WIKIPEDIA_URL}?{urlencode({'title': title, 'action': 'raw'})}"
+def page_url(title: str, language: str = "en") -> str:
+    """The address of the raw wikitext of the article called ``title``.
+
+    Raises:
+        ValueError: If ``language`` is not one of :data:`LANGUAGES`.
+    """
+    if language not in LANGUAGES:
+        raise ValueError(f"Unknown Wikipedia edition {language!r}: expected one of {LANGUAGES}")
+    query = urlencode({"title": title, "action": "raw"})
+    return f"https://{language}.wikipedia.org/w/index.php?{query}"
 
 
-def cached_path(title: str, raw_dir: Path) -> Path:
+def cached_path(title: str, raw_dir: Path, language: str = "en") -> Path:
     """Where the copy of the article ``title`` is kept (a file name safe on every system)."""
     safe = re.sub(r"[^A-Za-z0-9]+", "_", title).strip("_")
-    return raw_dir / "wikipedia" / f"{safe}.txt"
+    return raw_dir / "wikipedia" / language / f"{safe}.txt"
 
 
 def fetch_page(
@@ -83,6 +109,7 @@ def fetch_page(
     client: HttpClient,
     raw_dir: Path,
     *,
+    language: str = "en",
     refresh: bool = False,
     now: datetime | None = None,
 ) -> str:
@@ -94,6 +121,7 @@ def fetch_page(
             copy stays valid.
         client: The HTTP client to download with.
         raw_dir: The folder of raw downloads.
+        language: The edition of Wikipedia (see :data:`LANGUAGES`).
         refresh: If true, ignore the saved copy.
         now: The current time (tests use it to simulate a given date).
 
@@ -105,21 +133,21 @@ def fetch_page(
         DownloadError: If Wikipedia cannot be reached.
     """
     now = now or datetime.now(tz=UTC)
-    path = cached_path(title, raw_dir)
+    path = cached_path(title, raw_dir, language)
     if path.exists() and not refresh and cache_is_fresh(path, season, now, MAX_CACHE_AGE):
         return path.read_text(encoding="utf-8")
 
-    log.info("Downloading %r from Wikipedia", title)
-    text = _download(title, client)
+    log.info("Downloading %r from Wikipedia (%s)", title, language)
+    text = _download(title, client, language)
     write_bytes_atomic(path, text.encode("utf-8"))
     return text
 
 
-def _download(title: str, client: HttpClient) -> str:
+def _download(title: str, client: HttpClient, language: str) -> str:
     """Download an article's wikitext, following Wikipedia's own redirects."""
     for _ in range(MAX_REDIRECTS + 1):
         try:
-            text = client.get_bytes(page_url(title)).decode("utf-8")
+            text = client.get_bytes(page_url(title, language)).decode("utf-8")
         except NotFoundError:
             return ""
         redirect = _REDIRECT.match(text.lstrip())
@@ -146,28 +174,70 @@ def parse_match_boxes(text: str) -> pd.DataFrame:
         a match not played yet.
     """
     rows = []
-    starts = [match.start() for match in _BOX_START.finditer(text)]
-    for start, end in zip(starts, [*starts[1:], len(text)], strict=False):
-        fields = _fields(text[start:end])
-        day = _date(fields.get("date", ""))
-        home, away = _team(fields.get("team1", "")), _team(fields.get("team2", ""))
-        if day is None or not home or not away:
-            log.debug("Skipping a football box without a readable date or teams")
-            continue
+    for fields in _boxes(text, _BOX_START):
         goals = _score(fields.get("score", ""))
         rows.append(
             {
-                "date": day,
-                "home_team": home,
-                "away_team": away,
+                "date": _date(fields.get("date", "")),
+                "home_team": _team(fields.get("team1", "")),
+                "away_team": _team(fields.get("team2", "")),
                 "home_goals": goals[0] if goals else None,
                 "away_goals": goals[1] if goals else None,
+                "home_country": _country(fields.get("team1", "")),
+                "away_country": _country(fields.get("team2", "")),
             }
         )
+    return _table(rows)
+
+
+def parse_italian_match_boxes(text: str) -> pd.DataFrame:
+    """Read every ``{{Incontro di club}}`` box of an article of Italian Wikipedia.
+
+    Italian Wikipedia writes the day and month in Italian (``19 agosto``,
+    ``1º novembre``) and the year in a field of its own, and gives each side's
+    goals separately. Teams are written as plain names, links or the
+    ``{{Calcio <club>}}`` template; their country is not shown.
+
+    Returns:
+        The same table as :func:`parse_match_boxes`, without countries.
+    """
+    rows = []
+    for fields in _boxes(text, _ITALIAN_BOX_START):
+        home_goals, away_goals = fields.get("punteggio 1", ""), fields.get("punteggio 2", "")
+        played = home_goals.strip().isdigit() and away_goals.strip().isdigit()
+        rows.append(
+            {
+                "date": _italian_date(fields.get("giornomese", ""), fields.get("anno", "")),
+                "home_team": _italian_team(fields.get("squadra 1", "")),
+                "away_team": _italian_team(fields.get("squadra 2", "")),
+                "home_goals": int(home_goals) if played else None,
+                "away_goals": int(away_goals) if played else None,
+                "home_country": None,
+                "away_country": None,
+            }
+        )
+    return _table(rows)
+
+
+def _boxes(text: str, start: re.Pattern[str]) -> list[dict[str, str]]:
+    """The fields of every box of an article whose opening matches ``start``."""
+    starts = [match.start() for match in start.finditer(text)]
+    ends = [*starts[1:], len(text)] if starts else []
+    return [_fields(text[first:last]) for first, last in zip(starts, ends, strict=True)]
+
+
+def _table(rows: Sequence[Mapping[str, object]]) -> pd.DataFrame:
+    """The table of matches, leaving out (and logging) those without a date or a team."""
     table = pd.DataFrame(rows, columns=BOX_COLUMNS)
+    readable = table["date"].notna() & table["home_team"].ne("") & table["away_team"].ne("")
+    if not readable.all():
+        log.debug("Skipping %d boxes without a readable date or teams", (~readable).sum())
+    table = table[readable].reset_index(drop=True)
     table["date"] = pd.to_datetime(table["date"])
     for column in ("home_goals", "away_goals"):
         table[column] = table[column].astype("Int64")
+    for column in ("home_country", "away_country"):
+        table[column] = table[column].astype("string")
     return table
 
 
@@ -209,8 +279,8 @@ def _fields(box: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     for piece in pieces[1:]:  # the first piece is the template's own name
         name, equals, value = piece.partition("=")
-        if equals and re.fullmatch(r"\s*[A-Za-z0-9_]+\s*", name):
-            fields[name.strip().lower()] = value
+        if equals and re.fullmatch(r"\s*[A-Za-z0-9_ ]+\s*", name):
+            fields[" ".join(name.split()).lower()] = value
     return fields
 
 
@@ -227,6 +297,28 @@ def _date(value: str) -> pd.Timestamp | None:
         except ValueError:
             continue
     return None
+
+
+def _italian_date(day_and_month: str, year: str) -> pd.Timestamp | None:
+    """The date of an Italian box: ``19 agosto`` (or ``1º novembre``) and the year apart."""
+    found = re.match(r"\s*(\d{1,2})º?\s+([a-z]+)", day_and_month.lower())
+    if found is None or found.group(2) not in _ITALIAN_MONTHS or not year.strip().isdigit():
+        return None
+    return pd.Timestamp(
+        year=int(year), month=_ITALIAN_MONTHS[found.group(2)], day=int(found.group(1))
+    )
+
+
+def _italian_team(value: str) -> str:
+    """The team of an Italian box, also when written as ``{{Calcio Roma|N}}``."""
+    template = _ITALIAN_CLUB_TEMPLATE.search(value)
+    return template.group(1).strip() if template else _team(value)
+
+
+def _country(value: str) -> str | None:
+    """The three-letter code of the flag beside a team, if there is one."""
+    flag = _FLAG.search(value)
+    return flag.group(1) if flag else None
 
 
 def _team(value: str) -> str:

@@ -155,8 +155,9 @@ def test_each_side_s_country_is_read_from_its_flag() -> None:
 """
     boxes = parse_match_boxes(TEMPLATE_BOX + module_flags)
 
-    assert boxes["home_country"].tolist() == ["BEL", "ITA", None]
-    assert boxes["away_country"].tolist() == ["ITA", "SRB", None]
+    assert boxes["home_country"].iloc[:2].tolist() == ["BEL", "ITA"]
+    assert boxes["away_country"].iloc[:2].tolist() == ["ITA", "SRB"]
+    assert boxes.loc[2, ["home_country", "away_country"]].isna().all()
 
 
 def test_a_match_not_played_yet_has_no_goals() -> None:
