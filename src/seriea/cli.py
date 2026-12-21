@@ -20,6 +20,7 @@ Examples::
     seriea tune-poisson               # search the Poisson model's window and ridge
     seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
     seriea select-context             # which context features clearly help, on past seasons
+    seriea tune-market                # does the model add anything to the bookmakers' odds?
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -54,7 +55,11 @@ from seriea.evaluation.report import (
     compare_over_under,
     scores_by_season,
 )
-from seriea.evaluation.selection import compare_feature_groups
+from seriea.evaluation.selection import (
+    MARKET_WEIGHTS,
+    compare_feature_groups,
+    compare_market_weights,
+)
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
     DIXON_COLES_GRID,
@@ -77,6 +82,7 @@ from seriea.models.bookmakers import (
 )
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
+from seriea.models.market import MARKET_SOURCES, MarketModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
@@ -199,7 +205,8 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
     models, and the goals models' forecasts of more than 2.5 goals against the
-    bookmakers' over/under odds. It takes about a minute on the full table.
+    bookmakers' over/under odds. Last, apart, the model + market track (see
+    :mod:`seriea.models.market`). It takes two or three minutes on the full table.
     """
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
@@ -233,7 +240,26 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
     print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
+    _evaluate_market_track(matches, seasons, args.odds)
     return 0
+
+
+def _evaluate_market_track(matches: pd.DataFrame, seasons: Sequence[Season], odds: str) -> None:
+    """Print the model + market track, apart from the models built on football data alone.
+
+    The track's forecast (the market's expected goals, with the model's share
+    chosen by ``seriea tune-market``) is compared with the bookmakers'
+    probabilities it starts from.
+    """
+    source = odds if odds in MARKET_SOURCES else "avg"
+    track = MarketModel(source=source)
+    reference = BookmakerModel(source)
+    forecasts = {model.name: walk_forward(matches, model, seasons) for model in (track, reference)}
+    print(
+        "\nModel + market track (reported apart: it uses the odds). "
+        f"{track.name} against {reference.name}:\n"
+    )
+    _print_table(compare_models(forecasts, matches, reference=reference.name))
 
 
 def _run_tuning(
@@ -339,6 +365,33 @@ def cmd_select_context(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tune_market(args: argparse.Namespace) -> int:
+    """``seriea tune-market``: the model's share in the model + market track.
+
+    The Dixon-Coles model's expected goals are combined with the market's
+    (see :mod:`seriea.models.market`) with each share of
+    :data:`~seriea.evaluation.selection.MARKET_WEIGHTS`, on the tuning
+    seasons by default, and compared with the market alone; the selection
+    rule says whether the model adds anything. About two minutes.
+    """
+    matches = _load_unsealed_matches()
+    seasons = Season.span(args.first, args.last)
+    print(
+        f"The market's expected goals combined with Dixon-Coles, {seasons[0]} to {seasons[-1]}.\n"
+        "weight is the model's share (0: the market alone); rps_gain > 0 means better than "
+        "the market alone.\n"
+    )
+    table = compare_market_weights(matches, seasons, MARKET_WEIGHTS)
+    _print_table(table, 5)
+    best = table.index[int(table["rps"].to_numpy().argmin())]
+    if table.loc[best, "selected"]:
+        verdict = f"the model adds to the market: share {best:g} passes the rule."
+    else:
+        verdict = "no share of the model passes the rule: the market alone stays."
+    print(f"\nVerdict: {verdict}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Describe the options and sub-commands the ``seriea`` command accepts.
 
@@ -408,6 +461,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
         ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
         ("select-context", "which context features clearly help", cmd_select_context),
+        ("tune-market", "does the model add anything to the market", cmd_tune_market),
     )
     for name, help_text, handler in tuning_commands:
         tune = commands.add_parser(name, help=help_text)

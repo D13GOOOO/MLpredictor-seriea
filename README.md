@@ -37,6 +37,7 @@ seriea tune-poisson      # search the Poisson model's window and ridge (a few mi
 seriea tune-dixon-coles  # the same for Dixon–Coles, half-life included (about 20 minutes)
 seriea select-context    # which context features (rest, standings, travel, weather,
                          # cup fatigue) clearly help
+seriea tune-market       # does the model add anything to the bookmakers' odds?
 ```
 
 From Python or a notebook:
@@ -65,7 +66,7 @@ flowchart TB
         IA["Internet Archive<br/>archived Understat xG"]
         FX["Fixture list<br/>phase 12"]
         WD["Wikidata · Open-Meteo · Wikipedia<br/>stadiums · weather<br/>cup matches"]
-        MORE["Players · markets<br/>phases 7.4–7.5"]
+        MORE["Players<br/>phase 7.5"]
         FD ~~~ IA ~~~ WD ~~~ FX ~~~ MORE
     end
 
@@ -90,7 +91,7 @@ flowchart TB
     subgraph MOD["④ Models · one interface: add_features → fit → predict"]
         direction LR
         BASE["Baselines<br/>uniform · frequencies"]
-        BOOK["Bookmakers<br/>implied probabilities"]
+        BOOK["Bookmakers<br/>implied probabilities<br/>market expected goals"]
         OL["Elo + ordered logit<br/>maximum likelihood"]
         POI["Poisson GLM<br/>attack · defence<br/>ridge prior · time decay<br/>weekly refits"]
         DC["Dixon–Coles<br/>low-score correction<br/>ρ by maximum likelihood"]
@@ -419,7 +420,7 @@ pull request:
 | 7.1 Source survey ✅ | Done: [docs/sources.md](docs/sources.md). Every candidate source (European and cup matches, line-ups, injuries and suspensions, player statistics, market values, coaches, betting markets, weather...), with its history, what was known before kick-off, its licence and its cost, written up in a decision document. Paid sources are listed with their price, for the owner to decide |
 | 7.2 Context ✅ | Done: [docs/context.md](docs/context.md). Rest days, the standings situation, the away side's travel (stadiums from Wikidata) and the weather (Open-Meteo), as covariates of the goals models, judged by a fixed rule: none of them helps enough to be kept. Coaches were left out after measuring Wikidata's coverage (35% in the tuning seasons) |
 | 7.3 European and cup matches ✅ | Done: [docs/cups.md](docs/cups.md). Every match of Serie A clubs in the European cups, the Coppa Italia and the Supercoppa since 1995-96 (4,245, fixtures to come included), read from Wikipedia's match boxes after openfootball and football-data.org's free tier proved too incomplete, and checked against both. Rest across all competitions and the days to the next cup match vary far more than rest in Serie A alone, and show the expected effect (about 5% fewer goals for a tired side), but too small to pass the selection rule |
-| 7.4 Market information | How the odds moved between a few days before and kick-off, and the goal expectations implied by the over/under lines. Kept as a separate *model + market* track and always reported apart from the model built on football data alone |
+| 7.4 Market information ✅ | Done: [docs/market.md](docs/market.md). The market's expected goals, from the result and over/under odds (a probability for every score, at a cost of 0.0001 of RPS); a *model + market* track, reported apart, where every share of our model makes the market worse; and the value of the late news: closing odds beat those of two or three days before by only 0.0005 to 0.0008, a seventh of the gap |
 | 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
 
 **Try everything, keep what demonstrably helps.** Every source is a
@@ -455,6 +456,11 @@ results led to four adjustments:
   season. Beating them is not a credible goal; closing a good part of the gap
   with well-calibrated probabilities, which is what the season simulation
   needs, is.
+- **A ceiling for the player data.** Phase 7.4 measured what the news of the
+  last days before a match is worth: the closing odds beat those of two or
+  three days before by 0.0005 to 0.0008 of RPS. Line-ups and injuries can
+  close at most that part of the gap; the rest of the market's edge is a
+  better reading of the teams, there days before.
 
 ## Project layout
 
@@ -500,7 +506,8 @@ src/seriea/
     ├── elo.py            the Elo model
     ├── scores.py         from expected goals to scores, results and over/under
     ├── poisson.py        the Poisson goals model: attack and defence strengths
-    └── dixon_coles.py    Poisson plus the correction for low scores
+    ├── dixon_coles.py    Poisson plus the correction for low scores
+    └── market.py         the market's expected goals; the model + market track
 tests/                offline unit tests (+ opt-in network tests)
 docs/
 ├── data.md           sources, table schema, coverage, validation
@@ -550,9 +557,13 @@ against 25.3% observed) without moving the RPS.
 Phase 7.2 tried the circumstances of each match (rest, standings, travel,
 weather) as covariates of the Dixon–Coles model, and phase 7.3 the fatigue
 of the European and cup matches: none improved the forecasts by the margin
-the selection rule requires, so none is used. The details are in
-[docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
-[docs/context.md](docs/context.md) and [docs/cups.md](docs/cups.md).
+the selection rule requires, so none is used. Phase 7.4 turned to the
+market itself: combined with the bookmakers' odds, every share of our model
+makes them worse, and the news of the last days before kick-off (line-ups,
+injuries) is worth only a seventh of the gap, so the market's edge is there
+days before. The details are in [docs/evaluation.md](docs/evaluation.md),
+[docs/goals.md](docs/goals.md), [docs/context.md](docs/context.md),
+[docs/cups.md](docs/cups.md) and [docs/market.md](docs/market.md).
 
 ## Data sources
 

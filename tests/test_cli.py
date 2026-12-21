@@ -33,6 +33,9 @@ def test_evaluate_prints_the_comparison(
     # The goals models are compared with the bookmakers on over/under too.
     over_under = output.split("More than 2.5 goals")[1]
     assert "dixon-coles" in over_under
+    # The model + market track comes last, in a section of its own.
+    market = output.split("Model + market track")[1]
+    assert "market goals (avg)" in market
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(
@@ -134,3 +137,18 @@ def test_select_context_reports_every_group(
     output = capsys.readouterr().out
     assert "rest" in output
     assert "selected" in output
+
+
+def test_tune_market_reports_every_share_and_the_verdict(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-market`` scores each share of the model against the market alone."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    monkeypatch.setattr(cli, "MARKET_WEIGHTS", (0.0, 1.0))
+
+    assert cli.main(["tune-market", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "weight" in output
+    assert "selected" in output
+    assert "Verdict:" in output

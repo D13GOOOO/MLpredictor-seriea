@@ -195,7 +195,10 @@ Taken in this survey:
    first. *It found one: Wikipedia covers every competition and season, and
    replaced both (see `docs/cups.md`).*
 3. **Sub-phase 7.4** uses football-data.co.uk's columns we already download,
-   as the separate *model + market* track.
+   as the separate *model + market* track. *Done with the result and
+   over/under odds, early and closing (see `docs/market.md`); the Asian
+   handicap was left out, as it prices again the goal difference the result
+   odds already pin down.*
 4. Research-only sources may be used in analyses and notebooks, never as
    inputs of the forecasting models.
 

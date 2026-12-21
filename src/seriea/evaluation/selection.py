@@ -16,6 +16,10 @@ play no part in the choice.
 
 Features are compared in *groups*: the features that describe the same
 thing (the two standings numbers, say) enter or leave together.
+
+The same rule decides the *model + market* track (see
+:mod:`seriea.models.market`): the model's share in the combination with the
+market is kept only if it beats the market alone by one standard error.
 """
 
 from __future__ import annotations
@@ -24,15 +28,20 @@ from collections.abc import Mapping, Sequence
 
 import pandas as pd
 
-from seriea.evaluation.backtest import walk_forward
+from seriea.evaluation.backtest import Model, walk_forward
 from seriea.evaluation.metrics import paired_difference, score_forecast
 from seriea.evaluation.report import common_matches
 from seriea.models.dixon_coles import DixonColesModel
+from seriea.models.market import MarketModel
 from seriea.models.poisson import PoissonModel
 from seriea.seasons import Season
 
 SELECTION_THRESHOLD = 1.0
 """How many standard errors a group's gain must reach to be kept."""
+
+MARKET_WEIGHTS = (0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0)
+"""The model's shares tried in the model + market combination, fixed in advance:
+finer near zero, where a model that adds a little to the market would land."""
 
 
 def is_selected(gain: float, standard_error: float) -> bool:
@@ -85,3 +94,69 @@ def compare_feature_groups(
             }
         )
     return pd.DataFrame(rows).set_index("group")
+
+
+def compare_market_weights(
+    matches: pd.DataFrame,
+    seasons: Sequence[Season],
+    weights: Sequence[float] = MARKET_WEIGHTS,
+    source: str = "avg",
+) -> pd.DataFrame:
+    """Backtest the model + market combination with each share of the model, and apply the rule.
+
+    The expected goals of the model and of the market are computed once
+    (the model's weekly fits are the slow part) and combined with each share.
+
+    Args:
+        matches: The match table, sorted by date.
+        seasons: The seasons to forecast; the tuning seasons, when choosing.
+        weights: The model's shares to try; 0, the market alone, is the
+            reference, and is added if missing.
+        source: Which odds (see :class:`~seriea.models.market.MarketModel`).
+
+    Returns:
+        One row per share, indexed by it: the RPS, the gain over the market
+        alone (positive is better), the standard error of that gain and
+        whether the rule keeps that share. The share to use is the one with
+        the lowest RPS, if the rule keeps it; otherwise the market alone.
+    """
+    shares = sorted({0.0, *weights})
+    table = MarketModel(source=source).add_features(matches)
+    forecasts = {
+        share: walk_forward(table, _Prepared(MarketModel(weight=share, source=source)), seasons)
+        for share in shares
+    }
+    common = common_matches({str(share): forecast for share, forecast in forecasts.items()})
+    rps = {
+        share: score_forecast(forecast.loc[common], matches["result"])["rps"]
+        for share, forecast in forecasts.items()
+    }
+
+    rows = []
+    for share in shares:
+        difference, error = paired_difference(rps[share], rps[0.0])
+        gain = -difference if share else 0.0
+        rows.append(
+            {
+                "weight": share,
+                "rps": float(rps[share].mean()),
+                "rps_gain": gain,
+                "standard_error": error if share else 0.0,
+                "selected": bool(share) and is_selected(gain, error),
+            }
+        )
+    return pd.DataFrame(rows).set_index("weight")
+
+
+class _Prepared(Model):
+    """A model run on a table that already holds its features: it does not add them again."""
+
+    def __init__(self, model: Model) -> None:
+        self.model = model
+        self.name = model.name
+
+    def fit(self, train: pd.DataFrame) -> None:
+        self.model.fit(train)
+
+    def predict(self, test: pd.DataFrame) -> pd.DataFrame:
+        return self.model.predict(test)

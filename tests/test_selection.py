@@ -8,7 +8,11 @@ feature that really drives the goals.
 import numpy as np
 import pytest
 
-from seriea.evaluation.selection import compare_feature_groups, is_selected
+from seriea.evaluation.selection import (
+    compare_feature_groups,
+    compare_market_weights,
+    is_selected,
+)
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -50,3 +54,43 @@ def test_a_useful_feature_is_selected() -> None:
     assert table.loc["signal", "selected"]
     gains = table["rps_gain"].astype(float)
     assert gains["signal"] > gains["noise"]
+
+
+# --- The model + market track ------------------------------------------------------------
+
+
+def _big_league() -> object:
+    """Sixteen teams, so that a season holds enough matches to tell forecasts apart."""
+    matches = synthetic_league(seasons=3, teams=16, rho=-0.05)
+    return matches.sort_values("date", kind="stable").reset_index(drop=True)
+
+
+def test_a_market_that_knows_the_truth_needs_no_model() -> None:
+    """The synthetic odds come from the true probabilities: no share of the model passes the rule.
+
+    (A share can still score a hair better than the market alone by chance:
+    that is exactly what the rule is there to ignore.)
+    """
+    matches = _big_league()
+
+    table = compare_market_weights(matches, [Season(2012)], weights=(0.0, 0.5, 1.0))  # type: ignore[arg-type]
+
+    assert list(table.index) == [0.0, 0.5, 1.0]
+    rps = table["rps"].to_numpy()
+    assert rps[2] > rps[0]  # the model alone is clearly worse than the market
+    assert table["rps_gain"].to_numpy()[0] == 0.0
+    assert not table["selected"].any()
+
+
+def test_a_useless_market_gives_way_to_the_model() -> None:
+    """With the same odds on every match the market knows nothing: the model's share wins."""
+    matches = _big_league()
+    for outcome, price in (("home", 2.6), ("draw", 3.3), ("away", 2.9)):
+        matches[f"odds_avg_{outcome}"] = price  # type: ignore[index]
+    matches["odds_avg_over_2_5"], matches["odds_avg_under_2_5"] = 1.9, 1.9  # type: ignore[index]
+
+    table = compare_market_weights(matches, [Season(2012)], weights=(0.0, 0.5, 1.0))  # type: ignore[arg-type]
+
+    best = int(table["rps"].to_numpy().argmin())
+    assert best > 0
+    assert table["selected"].to_numpy()[best]
