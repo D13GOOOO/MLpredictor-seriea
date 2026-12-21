@@ -182,7 +182,7 @@ def _section(text: str, heading: str, level: int) -> str | None:
 def _subsections(section: str) -> list[tuple[str, str]]:
     """The level-3 subsections of a section: their heading's text and their body."""
     found = list(re.finditer(r"^===\s*([^=].*?)\s*===\s*$", section, re.MULTILINE))
-    ends = [match.start() for match in found[1:]] + [len(section)]
+    ends = [*(match.start() for match in found[1:]), len(section)] if found else []
     return [
         (_REFERENCE.sub("", match.group(1)).strip(), section[match.end() : end])
         for match, end in zip(found, ends, strict=True)
