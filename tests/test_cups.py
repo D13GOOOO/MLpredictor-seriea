@@ -158,6 +158,26 @@ def test_a_season_s_own_articles_keep_matches_played_after_it(tmp_path: object) 
     assert cups[["home_team", "away_team"]].values.tolist() == [["Juventus", "Lyon"]]
 
 
+def test_a_match_two_seasons_describe_is_kept_once(tmp_path: object) -> None:
+    """The 2020 Europa League final is in 2019-20's article and in its own, read by 2020-21."""
+    final = _box("2020-8-21", "Sevilla|ESP", "3–2", "Inter Milan|ITA")
+    pages = {
+        titles_url("2019–20 UEFA"): _listing("2019–20 UEFA Europa League knockout phase"),
+        page_url("2019–20 UEFA Europa League knockout phase"): _page(final),
+        titles_url("2020 UEFA"): _listing("2020 UEFA Europa League final"),
+        page_url("2020 UEFA Europa League final"): _page(final),
+    }
+
+    cups = update_cup_matches(
+        [Season(2019), Season(2020)],
+        data_dir=tmp_path,  # type: ignore[arg-type]
+        client=_client(FakeSession(pages)),
+        now=NOW,
+    )
+
+    assert cups[["home_team", "away_team"]].values.tolist() == [["Sevilla", "Inter"]]
+
+
 def test_an_unknown_italian_club_in_europe_stops_the_build(tmp_path: object) -> None:
     """Every Italian club in a European cup is a known club: an unknown name is an error."""
     pages = _wikipedia_2010()
