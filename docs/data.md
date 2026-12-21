@@ -129,17 +129,19 @@ Any failure stops `seriea update` with a list of the offending matches.
 
 ## Other tables
 
-`seriea update` also builds two tables beside the match table, used by the
-context features (`docs/context.md`, `docs/cups.md`):
+`seriea update` also builds three tables beside the match table, used by the
+context features (`docs/context.md`, `docs/cups.md`, `docs/squads.md`):
 
 | File | Read with | One row per | Source |
 |---|---|---|---|
 | `data/processed/weather.parquet` | `load_weather()` (`seriea.data.weather`) | match: the day's highest temperature, rain and strongest wind at the home stadium | Open-Meteo's archive |
 | `data/processed/cup_matches.parquet` | `load_cup_matches()` (`seriea.data.cups`) | match of a Serie A club in another competition since 1995-96: date, competition, teams (canonical names for Serie A clubs), goals (empty if not played yet) | Wikipedia |
+| `data/processed/squad_changes.parquet` | `load_squads()` (`seriea.data.squads`) | Serie A club and season since 2005-06: league goals of last season let go and signed in the summer, per match (empty when unknown), and the day the summer window closed | Italian Wikipedia |
 
 The cup table is checked before it is saved: every Serie A club of every
 finished season must appear in its Coppa Italia, apart from the known gaps
-listed in `docs/cups.md`.
+listed in `docs/cups.md`. The squad table too: each club's scorers must add
+up to its goals in the match table (see `docs/squads.md`).
 
 ## Caching
 

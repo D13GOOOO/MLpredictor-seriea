@@ -90,6 +90,49 @@ Dixon–Coles model's RPS by at least one standard error.
   (`src/seriea/teams.py`); a box between two clubs that are not both in that
   season's Serie A is not a league match and is skipped.
 
+## The table built
+
+440 club-seasons, 2005-06 to 2026-27. `squad_new` is known for 402 of them,
+`squad_lost` for 343 (promoted clubs, clubs without transfer tables and a
+few whose scorers do not add up have it missing). The window's last day is
+read for every season, including the early close of 2018 (17 August) and the
+late one of 2020 (5 October). A club lets go 12 league goals in a typical
+summer (a quarter of the clubs more than 19) and signs 6.5 scored for other
+clubs. Well-known summers come out as expected:
+
+| Club and season | Goals let go | Goals signed |
+|---|---|---|
+| Milan 2012-13 (Ibrahimović, Cassano, Thiago Silva, Seedorf… out) | 40 | 18 |
+| Torino 2014-15 (Immobile, Cerci out) | 45 | 13 |
+| Juventus 2016-17 (Higuaín, Pjanić in; Pogba, Morata, Zaza out) | 25 | 46 |
+| Napoli 2016-17 (Higuaín out) | 37 | 14 |
+
 ## Results
 
-*To be filled in by the run of `seriea select-context`.*
+`seriea select-context`, Dixon–Coles on the tuning seasons 2005-06 to
+2014-15 (baseline RPS 0.19810):
+
+| Group | RPS gain | Standard error | Selected |
+|---|---|---|---|
+| `squad` | −0.00004 | 0.00017 | no |
+
+**The squad changes do not improve the forecasts**, and the group is left
+out. Two descriptions of the result, which change nothing in the decision:
+
+- **Not even at the start of the season.** Restricted to August to October,
+  where a new squad should matter most before the results catch up, the gain
+  is +0.00011 ± 0.00039: within noise.
+- **No consistent effect.** Fitted on the ten tuning seasons at once, a side
+  that let one standard deviation more goals go (0.2 goals per match) is
+  expected to *score* 1.7% more, not less, and to concede a little more; a
+  standard deviation more goals signed adds 0.6%. Small and contradictory
+  effects, as noise gives.
+
+Why the market's edge does not come from here: a club's summer is public
+news weeks before the season starts, and the bookmakers price it, but goals
+scored last season are a crude measure of what a player is worth (they miss
+defenders, midfielders, age and form), and a single number per club per
+summer gives the model only 200 values to learn from in the tuning seasons.
+The free sources give nothing finer (`docs/sources.md`): line-ups, minutes
+played and market values are behind paid services or terms that forbid
+their use.

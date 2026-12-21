@@ -37,6 +37,7 @@ settled before any code depends on them.
 | **football-data.co.uk** (already used) | Asian handicap odds, closing odds for every market, Betfair Exchange prices | Handicap odds from 2003-04; closing 1X2 (Pinnacle) 2012-13 to 2025-26; closing odds for all markets and the market handicap line from 2019-20 | Free ("My data is free"); no explicit licence | **Use**, sub-phase 7.4 |
 | **Our own match table** | Standings situation, what is at stake, schedule within Serie A | Every season | Ours | **Use**, 7.2 |
 | **Wikipedia** (added in 7.3) | Every match of the European cups, the Coppa Italia and the Supercoppa, with dates, fixtures to come included | Every season of the European cups; Coppa Italia from 1995-96 (one gap) | CC BY-SA 4.0 | **Used**, 7.3 (see `docs/cups.md`) |
+| **Italian Wikipedia**, club-season articles (added in 7.5) | Every league scorer of each match, the summer and winter transfers, the squad | Every Serie A club since 2004-05; transfer tables for 8 to 16 of 20 clubs until 2007-08, nearly all since | CC BY-SA 4.0 | **Used**, 7.5 (see `docs/squads.md`) |
 | **openfootball/champions-league** | Match-by-match results of the Champions League, Europa League and Conference League | Champions League 2011-12 to 2025-26; Europa League only from 2020-21, Conference League from 2021-22 (checked in 7.3) | CC0 (public domain) | **Cross-check only**, 7.3: too incomplete |
 | **football-data.org**, free tier | Serie A and Champions League fixtures and results, current season included | Champions League: current season and the two before; nothing else past (tested in 7.3) | Free with registration, 10 calls a minute; attribution required | **Cross-check** in 7.3; the fixture list, phase 12 |
 | **Wikidata** | Head coaches with start and end dates (property P286), stadium locations | Varies by club | CC0 | **Use**, 7.2, cross-checked by hand |
@@ -207,7 +208,12 @@ Taken by the owner on 20 December 2026:
 5. **No paid sources.** Every free, usable source is taken; the paid services
    (API-Football, football-data.org Deep Data, Sportmonks) are not. Line-ups
    and injuries with history therefore stay out of reach, which sets the
-   limit of sub-phase 7.5: it works with what the free sources hold.
+   limit of sub-phase 7.5: it works with what the free sources hold. *A
+   second survey in 7.5 confirmed that no free source has line-ups or
+   minutes with history; Italian Wikipedia's article on each club's season
+   has every league scorer and the summer transfers for every season since
+   2004-05, and 7.5 built its squad features from them (see
+   `docs/squads.md`). They did not pass the selection rule.*
 6. **transfermarkt-datasets is used for research only.** The project
    downloads the dataset as its maintainer published it, under CC0, and never
    collects anything from Transfermarkt's site itself. Since the data stops
