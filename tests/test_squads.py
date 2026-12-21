@@ -244,13 +244,19 @@ def test_the_window_s_last_day_is_read_from_its_heading(heading: str, closes: da
 
 
 def test_an_article_without_summer_tables_gives_nothing() -> None:
-    """No market section, or a winter one alone: the summer moves are unknown."""
+    """No market section, a winter one alone, or one without windows: the summer moves are unknown.
+
+    A section with no subsection may cover the winter too, so it cannot be
+    read as the summer's.
+    """
     winter_only = (
         "== Calciomercato ==\n=== Sessione invernale ===\n{|\n! colspan=4 | Acquisti\n|}\n"
     )
+    no_windows = "== Calciomercato ==\n{|\n! colspan=4 | Acquisti\n|-\n| A || [[Alfa]]\n|}\n"
 
     assert parse_summer_transfers("== Rosa ==\n== Risultati ==\n", Season(2010)) is None
     assert parse_summer_transfers(winter_only, Season(2010)) is None
+    assert parse_summer_transfers(no_windows, Season(2010)) is None
 
 
 # --- Building the table ---------------------------------------------------------------------
