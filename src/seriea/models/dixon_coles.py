@@ -25,6 +25,8 @@ total of goals is the same.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
 
@@ -52,9 +54,18 @@ class DixonColesModel(PoissonModel):
     extra_columns = (RHO_COLUMN,)
 
     def __init__(
-        self, window_days: int = 5840, ridge: float = 3.0, half_life_days: float | None = 365.0
+        self,
+        window_days: int = 5840,
+        ridge: float = 3.0,
+        half_life_days: float | None = 365.0,
+        covariates: Sequence[str] = (),
     ) -> None:
-        super().__init__(window_days=window_days, ridge=ridge, half_life_days=half_life_days)
+        super().__init__(
+            window_days=window_days,
+            ridge=ridge,
+            half_life_days=half_life_days,
+            covariates=covariates,
+        )
 
     def _week_extras(
         self,
@@ -64,7 +75,9 @@ class DixonColesModel(PoissonModel):
     ) -> tuple[float, ...]:
         """The most likely ``rho`` for the window's scores, given this week's strengths."""
         home, away = strengths.expected_goals(
-            window["home_team"].tolist(), window["away_team"].tolist()
+            window["home_team"].tolist(),
+            window["away_team"].tolist(),
+            *(self._covariate_values(window) or (None, None)),
         )
         rho = fit_rho(
             home,

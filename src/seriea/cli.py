@@ -19,6 +19,7 @@ Examples::
     seriea tune-recency               # search how fast old matches should fade
     seriea tune-poisson               # search the Poisson model's window and ridge
     seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
+    seriea select-context             # which context features clearly help, on past seasons
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -35,11 +36,13 @@ from collections.abc import Callable, Mapping, Sequence
 import pandas as pd
 
 from seriea import __version__
+from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.data import load_matches, update_matches
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
+from seriea.data.weather import load_weather, update_weather
 from seriea.evaluation import holdout
 from seriea.evaluation.backtest import BacktestError, walk_forward
 from seriea.evaluation.metrics import calibration_table
@@ -49,6 +52,7 @@ from seriea.evaluation.report import (
     compare_over_under,
     scores_by_season,
 )
+from seriea.evaluation.selection import compare_feature_groups
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
     DIXON_COLES_GRID,
@@ -108,10 +112,16 @@ def _season(text: str) -> Season:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    """``seriea update``: download what is needed and rebuild the match table."""
+    """``seriea update``: download what is needed and rebuild the match table.
+
+    After the matches it downloads the weather at each of them (see
+    :mod:`seriea.data.weather`): one request per stadium, about a minute.
+    """
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
     print(f"OK: {len(matches)} matches across {seasons} seasons.")
+    update_weather(matches)
+    print("OK: weather of every match.")
     return 0
 
 
@@ -299,6 +309,27 @@ def cmd_tune_dixon_coles(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_select_context(args: argparse.Namespace) -> int:
+    """``seriea select-context``: which groups of context features clearly help.
+
+    Each group of :data:`~seriea.context.CONTEXT_GROUPS` is added to the
+    Dixon-Coles model on its own and compared with the model without it, on
+    the tuning seasons by default; the selection rule (see
+    :mod:`seriea.evaluation.selection`) says which to keep. Each group costs
+    one backtest of about a minute.
+    """
+    matches = add_context(_load_unsealed_matches(), load_weather())
+    seasons = Season.span(args.first, args.last)
+    print(
+        f"Dixon-Coles with and without each group of context features, "
+        f"{seasons[0]} to {seasons[-1]}.\n"
+        "rps_gain > 0 means the group helps; it is selected if the gain is at least "
+        "one standard error.\n"
+    )
+    _print_table(compare_feature_groups(matches, seasons, CONTEXT_GROUPS), 5)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Describe the options and sub-commands the ``seriea`` command accepts.
 
@@ -361,12 +392,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluate.set_defaults(handler=cmd_evaluate)
 
-    # The tuning commands take the same options; only the search differs.
+    # The tuning and selection commands take the same options.
     tuning_commands = (
         ("tune-elo", "search the best Elo settings on past seasons", cmd_tune_elo),
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
         ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
+        ("select-context", "which context features clearly help", cmd_select_context),
     )
     for name, help_text, handler in tuning_commands:
         tune = commands.add_parser(name, help=help_text)
