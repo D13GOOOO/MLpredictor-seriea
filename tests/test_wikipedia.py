@@ -7,6 +7,7 @@ piece of wikitext in one of those ways, as it appears in the real articles.
 No test touches the internet: the downloads are served by a fake session.
 """
 
+import json
 from datetime import UTC, datetime
 
 import pandas as pd
@@ -14,7 +15,9 @@ import pandas as pd
 from seriea.data.http import HttpClient
 from seriea.data.wikipedia import (
     fetch_page,
+    list_titles,
     page_url,
+    titles_url,
     parse_italian_match_boxes,
     parse_match_boxes,
 )
@@ -304,3 +307,23 @@ def test_refresh_downloads_again(tmp_path: object) -> None:
 def test_wikipedia_is_on_the_allowlist() -> None:
     """The default client may contact the English and Italian Wikipedia."""
     assert {"en.wikipedia.org", "it.wikipedia.org"} <= HttpClient().allowed_hosts
+
+
+def test_list_titles_gives_every_article_starting_with_a_prefix(tmp_path: object) -> None:
+    """Wikipedia's own list of articles replaces guessing their titles, which change over time."""
+    answer = {
+        "query": {
+            "allpages": [{"title": "2005–06 UEFA Cup"}, {"title": "2005–06 UEFA Cup group stage"}]
+        }
+    }
+    session = FakeSession(
+        {titles_url("2005–06 UEFA"): FakeResponse(200, json.dumps(answer).encode())}
+    )
+    client = _client(session)
+
+    titles = list_titles("2005–06 UEFA", Season(2005), client, tmp_path)  # type: ignore[arg-type]
+    again = list_titles("2005–06 UEFA", Season(2005), client, tmp_path)  # type: ignore[arg-type]
+
+    assert titles == again == ["2005–06 UEFA Cup", "2005–06 UEFA Cup group stage"]
+    assert len(session.requested) == 1  # the list of a finished season is kept, like a page
+    assert "apfilterredir=nonredirects" in titles_url("2005–06 UEFA")
