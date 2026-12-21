@@ -19,9 +19,13 @@ Cesena  signs Beta, lets Omega go                       (Serie B: unknown)
 """
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pandas as pd
 import pytest
+
+from seriea.data import squads
+from seriea.data.http import HttpClient
 from seriea.data.squads import (
     SQUAD_COLUMNS,
     load_squads,
@@ -31,9 +35,6 @@ from seriea.data.squads import (
     season_squad_changes,
     update_squads,
 )
-
-from seriea.data import squads
-from seriea.data.http import HttpClient
 from seriea.data.validation import DataValidationError
 from seriea.data.wikipedia import page_url
 from seriea.seasons import Season
@@ -255,14 +256,14 @@ def test_an_article_without_summer_tables_gives_nothing() -> None:
 # --- Building the table ---------------------------------------------------------------------
 
 
-def test_a_season_gives_the_goals_lost_and_brought_by_each_club(tmp_path: object) -> None:
+def test_a_season_gives_the_goals_lost_and_brought_by_each_club(tmp_path: Path) -> None:
     """The example at the top of this file, in goals per match."""
     table = season_squad_changes(
         Season(2010),
         _client(_wikipedia()),
         tmp_path,
         matches=MATCHES_2009,
-        now=NOW,  # type: ignore[arg-type]
+        now=NOW,
     )
 
     assert list(table.columns) == SQUAD_COLUMNS
@@ -278,7 +279,7 @@ def test_a_season_gives_the_goals_lost_and_brought_by_each_club(tmp_path: object
     assert (table["window_closes"] == pd.Timestamp("2010-08-31")).all()
 
 
-def test_a_club_without_summer_tables_is_unknown(tmp_path: object) -> None:
+def test_a_club_without_summer_tables_is_unknown(tmp_path: Path) -> None:
     pages = _wikipedia()
     pages[page_url(TITLES_2010["Inter"], "it")] = FakeResponse(200, b"== Rosa ==\n")
 
@@ -287,13 +288,13 @@ def test_a_club_without_summer_tables_is_unknown(tmp_path: object) -> None:
         _client(pages),
         tmp_path,
         matches=MATCHES_2009,
-        now=NOW,  # type: ignore[arg-type]
+        now=NOW,
     ).set_index("team")
 
     assert table.loc["Inter", ["squad_lost", "squad_new"]].isna().all()
 
 
-def test_a_club_whose_scorers_do_not_add_up_loses_its_squad_lost(tmp_path: object) -> None:
+def test_a_club_whose_scorers_do_not_add_up_loses_its_squad_lost(tmp_path: Path) -> None:
     """Genoa scored 3 goals by our table, 9 by this one: its scorers are incomplete."""
     matches = MATCHES_2009.assign(home_goals=[8, 3, 1])
 
@@ -302,7 +303,7 @@ def test_a_club_whose_scorers_do_not_add_up_loses_its_squad_lost(tmp_path: objec
         _client(_wikipedia()),
         tmp_path,
         matches=matches,
-        now=NOW,  # type: ignore[arg-type]
+        now=NOW,
     ).set_index("team")
 
     assert pd.isna(table.loc["Genoa", "squad_lost"])
@@ -310,7 +311,7 @@ def test_a_club_whose_scorers_do_not_add_up_loses_its_squad_lost(tmp_path: objec
 
 
 def test_too_many_clubs_that_do_not_add_up_stop_the_build(
-    tmp_path: object, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Many incomplete clubs in one season mean the articles are no longer read correctly."""
     monkeypatch.setattr(squads, "MAX_INCOMPLETE_CLUBS", 0)
@@ -322,23 +323,23 @@ def test_too_many_clubs_that_do_not_add_up_stop_the_build(
             _client(_wikipedia()),
             tmp_path,
             matches=matches,
-            now=NOW,  # type: ignore[arg-type]
+            now=NOW,
         )
 
 
-def test_update_saves_every_season_and_load_reads_it_back(tmp_path: object) -> None:
+def test_update_saves_every_season_and_load_reads_it_back(tmp_path: Path) -> None:
     saved = update_squads(
         [Season(2010)],
         matches=MATCHES_2009,
-        data_dir=tmp_path,  # type: ignore[arg-type]
+        data_dir=tmp_path,
         client=_client(_wikipedia()),
         now=NOW,
     )
 
-    pd.testing.assert_frame_equal(load_squads(tmp_path), saved)  # type: ignore[arg-type]
+    pd.testing.assert_frame_equal(load_squads(tmp_path), saved)
     assert len(saved) == 3
 
 
-def test_load_without_an_update_explains_what_to_do(tmp_path: object) -> None:
+def test_load_without_an_update_explains_what_to_do(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="seriea update"):
-        load_squads(tmp_path)  # type: ignore[arg-type]
+        load_squads(tmp_path)

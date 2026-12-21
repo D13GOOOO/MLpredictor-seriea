@@ -43,6 +43,8 @@ from seriea.data.cups import FIRST_SEASON as FIRST_CUP_SEASON
 from seriea.data.cups import load_cup_matches, update_cup_matches
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
+from seriea.data.squads import FIRST_SEASON as FIRST_SQUAD_SEASON
+from seriea.data.squads import load_squads, update_squads
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
 from seriea.data.weather import load_weather, update_weather
@@ -127,7 +129,9 @@ def cmd_update(args: argparse.Namespace) -> int:
     Then the matches the clubs played in the European cups, the Coppa Italia
     and the Supercoppa (see :mod:`seriea.data.cups`): a few hundred articles
     of Wikipedia the first time, about fifteen minutes, and only those of
-    the running season afterwards.
+    the running season afterwards. Last, the summer squad changes of every
+    club (see :mod:`seriea.data.squads`), from Italian Wikipedia: twenty
+    articles a season, about ten minutes the first time.
     """
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
@@ -137,6 +141,11 @@ def cmd_update(args: argparse.Namespace) -> int:
     cup_seasons = Season.span(max(args.first, FIRST_CUP_SEASON), args.last or Season.current())
     cups = update_cup_matches(cup_seasons, matches=matches, refresh=args.refresh)
     print(f"OK: {len(cups)} matches of Serie A clubs in other competitions.")
+    # Each season's squad changes need the scorers of the season before.
+    first_squads = max(Season(args.first.start_year + 1), FIRST_SQUAD_SEASON)
+    squad_seasons = Season.span(first_squads, args.last or Season.current())
+    squads = update_squads(squad_seasons, matches=matches, refresh=args.refresh)
+    print(f"OK: summer squad changes of {len(squads)} club-seasons.")
     return 0
 
 
@@ -353,7 +362,9 @@ def cmd_select_context(args: argparse.Namespace) -> int:
     :mod:`seriea.evaluation.selection`) says which to keep. Each group costs
     one backtest of about a minute.
     """
-    matches = add_context(_load_unsealed_matches(), load_weather(), load_cup_matches())
+    matches = add_context(
+        _load_unsealed_matches(), load_weather(), load_cup_matches(), load_squads()
+    )
     seasons = Season.span(args.first, args.last)
     print(
         f"Dixon-Coles with and without each group of context features, "

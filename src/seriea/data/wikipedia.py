@@ -66,6 +66,21 @@ BOX_COLUMNS = [
 codes of the flags European articles show beside each team (``ITA``), written
 ``{{fbaicon|ITA}}`` or, in older articles, ``{{flagicon|ITA}}``."""
 
+ITALIAN_GOAL_COLUMNS = [
+    "date",
+    "round",
+    "home_team",
+    "away_team",
+    "side",
+    "player",
+    "goals",
+    "own_goal",
+]
+"""The columns of the table :func:`parse_italian_goals` returns: one row per
+match, side and scorer, with the scorer's goals in that match. ``side`` is
+the side the goals count for (``home`` or ``away``); an own goal counts for
+one side and was scored by a player of the other."""
+
 _BOX_START = re.compile(r"\{\{\s*(?:#invoke:\s*)?football ?box", re.IGNORECASE)
 _ITALIAN_BOX_START = re.compile(r"\{\{\s*Incontro di club", re.IGNORECASE)
 _FLAG = re.compile(r"(?:fbaicon|flagicon)\s*\|\s*([A-Z]{3})\b")
@@ -79,6 +94,10 @@ _TEMPLATE = re.compile(r"\{\{[^{}]*\}\}")
 _REFERENCE = re.compile(r"<ref[^>/]*/>|<ref[^>]*>.*?</ref>", re.DOTALL)
 _SCORE = re.compile(r"(?<!\d)(\d{1,2})\s*[–—-]\s*(\d{1,2})(?!\d)")
 _PLAIN_DATE_FORMATS = ("%d %B %Y", "%B %d, %Y", "%B %d %Y", "%Y-%m-%d", "%d %b %Y", "%b %d, %Y")
+_GOAL_TEMPLATE = re.compile(r"\{\{\s*goa?l\s*\|([^{}]*)\}\}", re.IGNORECASE)
+_MINUTE = re.compile(r"\s*\d{1,3}'?(?:\+\d{1,2})?'?\s*")
+_LINE_BREAK = re.compile(r"<br\s*/?\s*>", re.IGNORECASE)
+_PLAYER_LINK = re.compile(r"\[\[([^\]|#]+)")
 _ITALIAN_MONTHS = {
     "gennaio": 1, "febbraio": 2, "marzo": 3, "aprile": 4, "maggio": 5, "giugno": 6,
     "luglio": 7, "agosto": 8, "settembre": 9, "ottobre": 10, "novembre": 11, "dicembre": 12,
@@ -275,6 +294,65 @@ def parse_italian_match_boxes(text: str) -> pd.DataFrame:
             }
         )
     return _table(rows)
+
+
+def parse_italian_goals(text: str) -> pd.DataFrame:
+    """Read the scorers of every ``{{Incontro di club}}`` box of an Italian article.
+
+    Each side's scorers are in a field of their own (``Marcatori 1`` and
+    ``Marcatori 2``), one per line (lines separated by ``<br/>``, spelt in
+    several ways). A scorer is the article the line links to, which names a
+    player the same way in every article, whatever label is shown. His goals
+    are the minutes in the line's ``{{Goal}}`` (or ``{{Gol}}``) templates,
+    written before or after the name; a template may hold several minutes,
+    each followed by a note (``{{Goal|20|rig.|81}}``: a penalty in the 20th
+    minute and a goal in the 81st). A minute noted ``aut.`` is an own goal.
+
+    Returns:
+        One row per match, side and scorer (own goals apart), in the order of
+        the article, with the columns of :data:`ITALIAN_GOAL_COLUMNS`. Team
+        names are those the article shows, as :func:`parse_italian_match_boxes`
+        reads them; ``round`` is the box's ``Turno`` ("5ª giornata",
+        "Ottavi di finale"), which tells league matches from the others.
+    """
+    rows: list[dict[str, object]] = []
+    for fields in _boxes(text, _ITALIAN_BOX_START):
+        match = {
+            "date": _italian_date(fields.get("giornomese", ""), fields.get("anno", "")),
+            "round": _clean(fields.get("turno", "")),
+            "home_team": _italian_team(fields.get("squadra 1", "")),
+            "away_team": _italian_team(fields.get("squadra 2", "")),
+        }
+        if match["date"] is None:
+            continue
+        for number, side in (("1", "home"), ("2", "away")):
+            scored: dict[tuple[str, bool], int] = {}
+            for line in _LINE_BREAK.split(fields.get(f"marcatori {number}", "")):
+                link = _PLAYER_LINK.search(line)
+                if link is None:
+                    continue
+                for own_goal in _goal_minutes(line):
+                    key = (link.group(1).strip(), own_goal)
+                    scored[key] = scored.get(key, 0) + 1
+            rows.extend(
+                {**match, "side": side, "player": name, "goals": goals, "own_goal": own_goal}
+                for (name, own_goal), goals in scored.items()
+            )
+    table = pd.DataFrame(rows, columns=ITALIAN_GOAL_COLUMNS)
+    table["date"] = pd.to_datetime(table["date"])
+    return table.astype({"goals": int, "own_goal": bool})
+
+
+def _goal_minutes(line: str) -> list[bool]:
+    """One entry per goal listed in a scorer's line: whether it is an own goal."""
+    goals = []
+    for template in _GOAL_TEMPLATE.findall(line):
+        parameters = template.split("|")
+        for position, parameter in enumerate(parameters):
+            if _MINUTE.fullmatch(parameter):
+                note = parameters[position + 1] if position + 1 < len(parameters) else ""
+                goals.append(note.strip().lower().startswith("aut"))
+    return goals
 
 
 def _boxes(text: str, start: re.Pattern[str]) -> list[dict[str, str]]:

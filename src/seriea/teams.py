@@ -78,6 +78,16 @@ def _lookup(name: str) -> str | None:
     return ALIASES.get(cleaned)
 
 
+def find_team(name: str) -> str | None:
+    """The canonical spelling of ``name``, or ``None`` if it is not a known club.
+
+    For sources that mix the clubs of the project with others (a Serie A
+    club's article lists its European opponents too), where an unknown name
+    is not an error.
+    """
+    return _lookup(name)
+
+
 def canonical_team(name: str) -> str:
     """Return the canonical spelling of a single team name.
 
