@@ -163,6 +163,21 @@ def test_each_side_s_country_is_read_from_its_flag() -> None:
     assert boxes.loc[2, ["home_country", "away_country"]].isna().all()
 
 
+def test_older_articles_flag_teams_with_flagicon() -> None:
+    """Articles of the 1990s use ``{{flagicon|...}}`` rather than ``{{fbaicon|...}}``."""
+    box = """
+{{football box
+|date = 13 August 1997
+|team1 = [[Havnar Bóltfelag|HB]] {{flagicon|FRO}}
+|score = 1–1
+|team2 = {{flagicon|ITA}} [[L.R. Vicenza|Vicenza]]
+}}
+"""
+    boxes = parse_match_boxes(box)
+
+    assert (boxes.loc[0, "home_country"], boxes.loc[0, "away_country"]) == ("FRO", "ITA")
+
+
 def test_a_match_not_played_yet_has_no_goals() -> None:
     """Scheduled matches matter too (a coming cup match is known in advance): no score yet."""
     boxes = parse_match_boxes(FUTURE_BOX)

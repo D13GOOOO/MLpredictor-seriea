@@ -78,7 +78,18 @@ def _wikipedia_2010() -> dict[str, FakeResponse]:
     supercoppa = _plain_box("21 August 2010", "Internazionale", "3–1", "Roma") + _plain_box(
         "8 August 2009", "Lazio", "2–1", "Inter Milan"
     )  # the previous edition: another season
+    super_cup = _box("2010-8-27", "Inter Milan|ITA", "0–2", "Atlético Madrid|ESP")
     return {
+        titles_url("2010 UEFA"): _listing("2010 UEFA Super Cup", "2010 UEFA Women's Cup final"),
+        titles_url("2010 Supercoppa Italiana"): _listing(
+            "2010 Supercoppa Italiana", "2010 Supercoppa Italiana (women)"
+        ),
+        page_url("2010 UEFA Super Cup"): _page(super_cup),
+        # A final with an article of its own, titled by year:
+        titles_url("2011 Coppa Italia"): _listing("2011 Coppa Italia final"),
+        page_url("2011 Coppa Italia final"): _page(
+            _plain_box("29 May 2011", "Inter Milan", "3–1", "Palermo")
+        ),
         titles_url("2010–11 UEFA"): _listing(
             "2010–11 UEFA Champions League group stage",
             "2010–11 UEFA Europa League",
@@ -103,7 +114,12 @@ def test_wikipedia_writes_seasons_with_an_en_dash() -> None:
 
 
 def test_a_season_gives_the_matches_of_italian_clubs_in_every_competition(tmp_path: object) -> None:
-    """European matches of Italian clubs, the Coppa and the Supercoppa, with canonical names."""
+    """European matches of Italian clubs, the Coppa and the Supercoppa, with canonical names.
+
+    Articles titled by year are found through Wikipedia's list of titles,
+    finals with an article of their own included; women's competitions are
+    left out.
+    """
     session = FakeSession(_wikipedia_2010())
 
     cups = season_cup_matches(Season(2010), _client(session), tmp_path, now=NOW)  # type: ignore[arg-type]
@@ -112,13 +128,16 @@ def test_a_season_gives_the_matches_of_italian_clubs_in_every_competition(tmp_pa
     rows = cups[["date", "competition", "home_team", "away_team"]].astype(str).values.tolist()
     assert rows == [
         ["2010-08-21", "Supercoppa Italiana", "Inter", "Roma"],
+        ["2010-08-27", "UEFA Super Cup", "Inter", "Atlético Madrid"],
         ["2010-09-14", "Champions League", "Twente", "Inter"],
         ["2010-09-15", "Champions League", "Bayern Munich", "Roma"],
         ["2010-09-16", "Europa League", "Napoli", "Utrecht"],
         ["2011-01-12", "Coppa Italia", "Lazio", "Genoa"],
+        ["2011-05-29", "Coppa Italia", "Inter", "Palermo"],
     ]
-    assert cups["home_goals"].tolist()[:2] == [3, 2]
-    assert not any("Women" in url or "Futsal" in url for url in session.requested)
+    assert cups["home_goals"].tolist()[:3] == [3, 0, 2]
+    asked = [url.lower() for url in session.requested]
+    assert not any("women" in url or "futsal" in url for url in asked)
 
 
 def test_an_unknown_italian_club_in_europe_stops_the_build(tmp_path: object) -> None:
