@@ -6,8 +6,8 @@ known dates, so every value can be worked out by hand.
 
 import pandas as pd
 import pytest
-from seriea.context.fixtures import add_fixtures
 
+from seriea.context.fixtures import add_fixtures
 from seriea.context.schedule import add_rest
 from tests.helpers import synthetic_league
 

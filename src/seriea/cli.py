@@ -38,6 +38,7 @@ import pandas as pd
 from seriea import __version__
 from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.data import load_matches, update_matches
+from seriea.data.cups import load_cup_matches
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
@@ -318,7 +319,7 @@ def cmd_select_context(args: argparse.Namespace) -> int:
     :mod:`seriea.evaluation.selection`) says which to keep. Each group costs
     one backtest of about a minute.
     """
-    matches = add_context(_load_unsealed_matches(), load_weather())
+    matches = add_context(_load_unsealed_matches(), load_weather(), load_cup_matches())
     seasons = Season.span(args.first, args.last)
     print(
         f"Dixon-Coles with and without each group of context features, "
