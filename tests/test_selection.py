@@ -66,14 +66,19 @@ def _big_league() -> object:
 
 
 def test_a_market_that_knows_the_truth_needs_no_model() -> None:
-    """The synthetic odds come from the true probabilities: any share of the model hurts."""
+    """The synthetic odds come from the true probabilities: no share of the model passes the rule.
+
+    (A share can still score a hair better than the market alone by chance:
+    that is exactly what the rule is there to ignore.)
+    """
     matches = _big_league()
 
     table = compare_market_weights(matches, [Season(2012)], weights=(0.0, 0.5, 1.0))  # type: ignore[arg-type]
 
     assert list(table.index) == [0.0, 0.5, 1.0]
-    assert table["rps"].idxmin() == 0.0
-    assert table.loc[0.0, "rps_gain"] == 0.0
+    rps = table["rps"].to_numpy()
+    assert rps[2] > rps[0]  # the model alone is clearly worse than the market
+    assert table["rps_gain"].to_numpy()[0] == 0.0
     assert not table["selected"].any()
 
 
@@ -86,5 +91,6 @@ def test_a_useless_market_gives_way_to_the_model() -> None:
 
     table = compare_market_weights(matches, [Season(2012)], weights=(0.0, 0.5, 1.0))  # type: ignore[arg-type]
 
-    assert table["rps"].idxmin() > 0.0
-    assert table.loc[table["rps"].idxmin(), "selected"]
+    best = int(table["rps"].to_numpy().argmin())
+    assert best > 0
+    assert table["selected"].to_numpy()[best]
