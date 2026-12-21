@@ -12,7 +12,12 @@ from datetime import UTC, datetime
 import pandas as pd
 
 from seriea.data.http import HttpClient
-from seriea.data.wikipedia import WIKIPEDIA_URL, fetch_page, page_url, parse_match_boxes
+from seriea.data.wikipedia import (
+    fetch_page,
+    page_url,
+    parse_italian_match_boxes,
+    parse_match_boxes,
+)
 from seriea.seasons import Season
 from tests.helpers import FakeResponse, FakeSession
 
@@ -77,6 +82,8 @@ def test_a_box_written_with_the_template_gives_date_teams_and_score() -> None:
             "away_team": "Juventus",
             "home_goals": 1,
             "away_goals": 2,
+            "home_country": "BEL",
+            "away_country": "ITA",
         }
     ]
 
@@ -126,6 +133,32 @@ def test_fields_sharing_a_line_are_separated() -> None:
     assert (boxes.loc[0, "home_goals"], boxes.loc[0, "away_goals"]) == (2, 0)
 
 
+def test_each_side_s_country_is_read_from_its_flag() -> None:
+    """European articles flag each team with its country; both ways of writing the flag count.
+
+    The country is what tells an Italian club apart in a European match, and
+    a team not decided yet (an empty flag) has none.
+    """
+    module_flags = """
+{{#invoke:Football box|main
+|date  = {{Start date|2024|10|1|df=y}}
+|team1 = [[Inter Milan]] {{#invoke:flag|fbaicon|ITA}}
+|score = 4–0
+|team2 = {{#invoke:flag|fbaicon|SRB}} [[Red Star Belgrade|Red Star]]
+}}
+{{Football box
+|date  = {{Start date|2027|3|9|df=y}}
+|team1 = {{fbaicon|}} Winner QF1
+|score = v
+|team2 = {{fbaicon|}} Winner QF2
+}}
+"""
+    boxes = parse_match_boxes(TEMPLATE_BOX + module_flags)
+
+    assert boxes["home_country"].tolist() == ["BEL", "ITA", None]
+    assert boxes["away_country"].tolist() == ["ITA", "SRB", None]
+
+
 def test_a_match_not_played_yet_has_no_goals() -> None:
     """Scheduled matches matter too (a coming cup match is known in advance): no score yet."""
     boxes = parse_match_boxes(FUTURE_BOX)
@@ -149,7 +182,54 @@ def test_a_page_without_boxes_gives_an_empty_table_with_the_columns() -> None:
     boxes = parse_match_boxes("{{OneLegResult|[[Empoli F.C.|Empoli]]||2–1|[[AS Pizzighettone]]|}}")
 
     assert boxes.empty
-    assert list(boxes.columns) == ["date", "home_team", "away_team", "home_goals", "away_goals"]
+    assert list(boxes.columns) == [
+        "date",
+        "home_team",
+        "away_team",
+        "home_goals",
+        "away_goals",
+        "home_country",
+        "away_country",
+    ]
+
+
+ITALIAN_BOXES = """
+{{Incontro di club
+|Sport = calcio
+|Giornomese = 19 agosto
+|Anno = 2006
+|Turno = Primo turno
+|Squadra 1 = Sansovino
+|Squadra 2 = Messina
+|Punteggio 1 = 0
+|Punteggio 2 = 1
+|Marcatori 1 =
+}}
+{{Incontro di club
+|Giornomese = 1º novembre
+|Anno = 2006
+|Squadra 1 = [[Inter]]
+|Squadra 2 = {{Calcio Roma|N}}
+|Punteggio 1 = 3
+|Punteggio 2 = 1
+}}
+"""
+
+
+def test_italian_match_boxes_are_read_too() -> None:
+    """Italian Wikipedia has the dates of the 2005-06 to 2007-08 Coppa Italia, in its own template.
+
+    ``{{Incontro di club}}`` gives the day and month in Italian, the year
+    apart, the two teams and the goals of each.
+    """
+    boxes = parse_italian_match_boxes(ITALIAN_BOXES)
+
+    assert boxes["date"].tolist() == [pd.Timestamp("2006-08-19"), pd.Timestamp("2006-11-01")]
+    assert boxes["home_team"].tolist() == ["Sansovino", "Inter"]
+    assert boxes["away_team"].tolist() == ["Messina", "Roma"]
+    assert boxes["home_goals"].tolist() == [0, 3]
+    assert boxes["away_goals"].tolist() == [1, 1]
+    assert boxes["home_country"].isna().all()
 
 
 # --- Downloading -----------------------------------------------------------------
@@ -163,9 +243,16 @@ def test_page_url_asks_for_the_raw_wikitext_of_the_title() -> None:
     """Titles are encoded (spaces, the en dash of season names) and the raw text is asked for."""
     url = page_url("2005–06 UEFA Cup")
 
-    assert url.startswith(WIKIPEDIA_URL)
+    assert url.startswith("https://en.wikipedia.org/w/index.php?")
     assert "title=2005%E2%80%9306+UEFA+Cup" in url
     assert url.endswith("action=raw")
+
+
+def test_pages_of_italian_wikipedia_have_their_own_address() -> None:
+    """The language picks the edition of Wikipedia."""
+    assert page_url("Coppa Italia 2005-2006", language="it").startswith(
+        "https://it.wikipedia.org/w/index.php?"
+    )
 
 
 def test_fetch_page_follows_wikipedia_redirects(tmp_path: object) -> None:
@@ -214,5 +301,5 @@ def test_refresh_downloads_again(tmp_path: object) -> None:
 
 
 def test_wikipedia_is_on_the_allowlist() -> None:
-    """The default client may contact Wikipedia (and nothing new besides)."""
-    assert "en.wikipedia.org" in HttpClient().allowed_hosts
+    """The default client may contact the English and Italian Wikipedia."""
+    assert {"en.wikipedia.org", "it.wikipedia.org"} <= HttpClient().allowed_hosts
