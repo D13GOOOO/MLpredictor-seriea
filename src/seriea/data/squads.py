@@ -20,13 +20,15 @@ the window's dates.
     The league goals scored last season for the club by the players it let
     go in the summer.
 ``squad_new``
-    The league goals scored last season in Serie A, for any club, by the
-    players it signed in the summer.
+    The league goals scored last season in Serie A, for other clubs, by the
+    players it signed in the summer and kept.
 
 A player is named by the article his name links to, which is the same in
-every article whatever label is shown. A player both signed and let go in
-the same summer counts in neither list, and the renewal of a co-ownership
-(*rinnovo*) is not a move. A measure that cannot be known is missing: both
+every article whatever label is shown. Goals count by where they were
+scored: a club that buys out a player it already had (Napoli and Cavani in
+2011) gains nothing, and one that buys him out and sells him on in the same
+summer (Torino and Immobile in 2014) loses his goals. The renewal of a
+co-ownership (*rinnovo*) is not a move. A measure that cannot be known is missing: both
 when the article has no summer tables, ``squad_lost`` when the club was not
 in Serie A last season or its scorers do not add up (see below).
 
@@ -98,9 +100,9 @@ class SummerTransfers(NamedTuple):
     """The moves of a club's summer window, as its article gives them."""
 
     arrivals: frozenset[str]
-    """The players signed (named by their articles)."""
+    """The players signed and not let go in the same summer (named by their articles)."""
     departures: frozenset[str]
-    """The players let go."""
+    """The players let go, including any signed in the same summer."""
     closes: date | None
     """The window's last day, if the heading gives it."""
 
@@ -164,7 +166,7 @@ def parse_summer_transfers(text: str, season: Season) -> SummerTransfers | None:
         arrivals, departures = tables["Acquisti"], tables["Cessioni"]
         return SummerTransfers(
             arrivals=frozenset(arrivals - departures),
-            departures=frozenset(departures - arrivals),
+            departures=frozenset(departures),
             closes=_last_day(heading, season),
         )
     return None
@@ -269,7 +271,10 @@ def season_squad_changes(
         moves = parse_summer_transfers(read(title, season), season)
         lost = new = float("nan")
         if moves is not None:
-            new = sum(float(in_serie_a.get(player, 0)) for player in moves.arrivals)
+            new = sum(
+                float(in_serie_a.get(player, 0) - for_club.get((team, player), 0))
+                for player in moves.arrivals
+            )
             if team in before and team not in incomplete:
                 lost = sum(float(for_club.get((team, player), 0)) for player in moves.departures)
             if moves.closes is not None:

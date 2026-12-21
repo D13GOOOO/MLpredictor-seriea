@@ -44,11 +44,20 @@ For a club in a season, with last season's league goals of each player
 | Covariate | What it measures |
 |---|---|
 | `squad_lost` | The league goals scored last season *for this club* by the players it let go in the summer, per match (divided by 38) |
-| `squad_new` | The league goals scored last season *in Serie A, for any club* by the players it signed in the summer, per match |
+| `squad_new` | The league goals scored last season *in Serie A, for other clubs* by the players it signed in the summer and kept, per match |
 
-A player both signed and let go in the same summer (bought and loaned out)
-counts in neither. Renewals of a co-ownership (*rinnovo*) are not moves and
-are left out.
+Goals count by where they were scored. A club that buys out a player it
+already had (Napoli and Cavani in 2011) gains nothing; one that buys him out
+and sells him on in the same summer (Torino and Immobile in 2014) loses his
+goals; a player signed and loaned out at once brings nothing. Renewals of a
+co-ownership (*rinnovo*) are not moves and are left out.
+
+*A correction made before any result was seen:* the first version of this
+page said that a player both signed and let go counts in neither list, and
+that a signing brings all his goals. Checking the built table on well-known
+summers showed the two cases above going wrong (Immobile's 22 goals were
+missing from Torino's losses, Cavani's 26 counted as new for Napoli), so the
+definition was fixed as written here, with a test for each case.
 
 Both are known once the summer window closes, and are then used, unchanged,
 until the end of the season. To keep to the project's first rule (no
