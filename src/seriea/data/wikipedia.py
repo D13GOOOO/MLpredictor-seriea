@@ -25,6 +25,7 @@ cannot read rather than guess it.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
@@ -34,6 +35,7 @@ from urllib.parse import urlencode
 
 import pandas as pd
 
+from seriea.data.football_data import DataFormatError
 from seriea.data.http import HttpClient, NotFoundError
 from seriea.data.storage import cache_is_fresh, write_bytes_atomic
 from seriea.seasons import Season
@@ -141,6 +143,57 @@ def fetch_page(
     text = _download(title, client, language)
     write_bytes_atomic(path, text.encode("utf-8"))
     return text
+
+
+def titles_url(prefix: str) -> str:
+    """The address of English Wikipedia's list of the articles whose title starts with ``prefix``.
+
+    Redirects are left out of the list: each article appears once, under its
+    current title.
+    """
+    query = urlencode(
+        {
+            "action": "query",
+            "list": "allpages",
+            "apprefix": prefix,
+            "apfilterredir": "nonredirects",
+            "aplimit": 500,
+            "format": "json",
+        }
+    )
+    return f"https://en.wikipedia.org/w/api.php?{query}"
+
+
+def list_titles(
+    prefix: str,
+    season: Season,
+    client: HttpClient,
+    raw_dir: Path,
+    *,
+    refresh: bool = False,
+    now: datetime | None = None,
+) -> list[str]:
+    """The titles of the English articles starting with ``prefix`` ("2005–06 UEFA").
+
+    Article titles change over the years ("knockout stage" became "knockout
+    phase", qualifying rounds were split over several articles), so instead
+    of guessing them the project asks Wikipedia for the list. The list is
+    cached like an article, by the same rule.
+
+    Raises:
+        DownloadError: If Wikipedia cannot be reached.
+        DataFormatError: If its answer is not the expected JSON.
+    """
+    now = now or datetime.now(tz=UTC)
+    path = cached_path(f"list {prefix}", raw_dir).with_suffix(".json")
+    if not (path.exists() and not refresh and cache_is_fresh(path, season, now, MAX_CACHE_AGE)):
+        log.info("Listing the Wikipedia articles starting with %r", prefix)
+        write_bytes_atomic(path, client.get_bytes(titles_url(prefix)))
+    try:
+        pages = json.loads(path.read_text(encoding="utf-8"))["query"]["allpages"]
+        return [str(page["title"]) for page in pages]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DataFormatError(f"Unexpected list of Wikipedia articles for {prefix!r}") from exc
 
 
 def _download(title: str, client: HttpClient, language: str) -> str:

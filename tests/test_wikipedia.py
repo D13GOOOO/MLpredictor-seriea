@@ -17,9 +17,9 @@ from seriea.data.wikipedia import (
     fetch_page,
     list_titles,
     page_url,
-    titles_url,
     parse_italian_match_boxes,
     parse_match_boxes,
+    titles_url,
 )
 from seriea.seasons import Season
 from tests.helpers import FakeResponse, FakeSession
