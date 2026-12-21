@@ -50,6 +50,12 @@ from seriea.models.scores import (
 MARKET_GOAL_COLUMNS = ["home_goals_market", "away_goals_market"]
 """The columns holding the market's expected goals of each side."""
 
+DEFAULT_WEIGHT = 0.0
+"""The model's share chosen by ``seriea tune-market`` on the tuning seasons.
+
+Every share from 0.05 to 1 made the market's forecasts worse, so none passed
+the selection rule and the track is the market alone (``docs/market.md``)."""
+
 MARKET_SOURCES = ("avg", "avg_close")
 """The odds with both result and over/under prices: a few days before, or at kick-off."""
 
@@ -130,7 +136,7 @@ class MarketModel(DixonColesModel):
 
     Args:
         weight: The model's share, between 0 (the market alone) and 1 (the
-            Dixon-Coles model alone).
+            Dixon-Coles model alone); :data:`DEFAULT_WEIGHT` by default.
         source: Which odds: ``"avg"`` (a few days before the match, the
             default) or ``"avg_close"`` (at kick-off, from 2019-20).
         window_days, ridge, half_life_days: The Dixon-Coles model's
@@ -144,7 +150,7 @@ class MarketModel(DixonColesModel):
 
     def __init__(
         self,
-        weight: float = 0.0,
+        weight: float = DEFAULT_WEIGHT,
         source: str = "avg",
         window_days: int = 5840,
         ridge: float = 3.0,

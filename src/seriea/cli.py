@@ -82,6 +82,7 @@ from seriea.models.bookmakers import (
 )
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
+from seriea.models.market import MARKET_SOURCES, MarketModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
@@ -204,7 +205,8 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
     models, and the goals models' forecasts of more than 2.5 goals against the
-    bookmakers' over/under odds. It takes about a minute on the full table.
+    bookmakers' over/under odds. Last, apart, the model + market track (see
+    :mod:`seriea.models.market`). It takes two or three minutes on the full table.
     """
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
@@ -238,7 +240,26 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
     print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
+    _evaluate_market_track(matches, seasons, args.odds)
     return 0
+
+
+def _evaluate_market_track(matches: pd.DataFrame, seasons: Sequence[Season], odds: str) -> None:
+    """Print the model + market track, apart from the models built on football data alone.
+
+    The track's forecast (the market's expected goals, with the model's share
+    chosen by ``seriea tune-market``) is compared with the bookmakers'
+    probabilities it starts from.
+    """
+    source = odds if odds in MARKET_SOURCES else "avg"
+    track = MarketModel(source=source)
+    reference = BookmakerModel(source)
+    forecasts = {model.name: walk_forward(matches, model, seasons) for model in (track, reference)}
+    print(
+        "\nModel + market track (reported apart: it uses the odds). "
+        f"{track.name} against {reference.name}:\n"
+    )
+    _print_table(compare_models(forecasts, matches, reference=reference.name))
 
 
 def _run_tuning(
