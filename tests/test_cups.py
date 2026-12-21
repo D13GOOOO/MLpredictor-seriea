@@ -169,6 +169,25 @@ def test_update_saves_every_season_and_load_reads_it_back(tmp_path: object) -> N
     pd.testing.assert_frame_equal(load_cup_matches(tmp_path), saved)  # type: ignore[arg-type]
 
 
+def test_update_checks_the_coppa_italia_before_saving(tmp_path: object) -> None:
+    """Given the Serie A table, a finished season with a club missing from the Coppa fails.
+
+    Nothing is saved then, so a failed build never replaces a good table.
+    """
+    matches = pd.DataFrame({"season": ["2010-11"], "home_team": ["Lazio"], "away_team": ["Chievo"]})
+
+    with pytest.raises(DataValidationError, match="Chievo"):
+        update_cup_matches(
+            [Season(2010)],
+            matches=matches,
+            data_dir=tmp_path,  # type: ignore[arg-type]
+            client=_client(FakeSession(_wikipedia_2010())),
+            now=NOW,
+        )
+    with pytest.raises(FileNotFoundError):
+        load_cup_matches(tmp_path)  # type: ignore[arg-type]
+
+
 def test_load_without_an_update_explains_what_to_do(tmp_path: object) -> None:
     with pytest.raises(FileNotFoundError, match="seriea update"):
         load_cup_matches(tmp_path)  # type: ignore[arg-type]
