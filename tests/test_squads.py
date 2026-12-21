@@ -285,6 +285,37 @@ def test_a_season_gives_the_goals_lost_and_brought_by_each_club(tmp_path: Path) 
     assert (table["window_closes"] == pd.Timestamp("2010-08-31")).all()
 
 
+def test_buyouts_count_by_where_the_goals_were_scored(tmp_path: Path) -> None:
+    """A club buying out a player it already had gains nothing; selling him on loses his goals.
+
+    Torino bought out Immobile's co-ownership in 2014 and sold him to
+    Dortmund in the same summer: he is in both tables, and Torino lost his
+    goals. Napoli bought out Cavani's loan in 2011: he was already there, so
+    his goals are not new. Here Genoa buys out and sells Alfa (2 goals for
+    Genoa) and Inter buys out Gamma (3 goals for Inter).
+    """
+    pages = _wikipedia()
+    pages[page_url(TITLES_2010["Genoa"], "it")] = FakeResponse(
+        200,
+        _article(
+            _transfers(
+                "''(dal 1º/7 al 31/8)''", ["[[Delta]]", "[[Alfa]]"], ["[[Alfa]]", "[[Beta]]"]
+            )
+        ).encode(),
+    )
+    pages[page_url(TITLES_2010["Inter"], "it")] = FakeResponse(
+        200, _article(_transfers("", ["[[Alfa]]", "[[Gamma]]"], [])).encode()
+    )
+
+    table = season_squad_changes(
+        Season(2010), _client(pages), tmp_path, matches=MATCHES_2009, now=NOW
+    ).set_index("team")
+
+    assert table.loc["Genoa", "squad_lost"] == pytest.approx(3 / PER_MATCH)
+    assert table.loc["Genoa", "squad_new"] == pytest.approx(1 / PER_MATCH)
+    assert table.loc["Inter", "squad_new"] == pytest.approx(2 / PER_MATCH)
+
+
 def test_a_club_without_summer_tables_is_unknown(tmp_path: Path) -> None:
     pages = _wikipedia()
     pages[page_url(TITLES_2010["Inter"], "it")] = FakeResponse(200, b"== Rosa ==\n")
