@@ -40,7 +40,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -65,6 +65,12 @@ FIRST_SEASON = Season(1995)
 
 Before 1995-96 neither edition of Wikipedia dates the Coppa Italia's
 matches (see ``docs/cups.md``)."""
+
+COPPA_ITALIA_GAPS = frozenset({Season(2002)})
+"""Seasons whose Coppa Italia neither edition of Wikipedia dates match by match.
+
+Their Coppa matches are missing from the table (see ``docs/cups.md``), so
+:func:`check_coppa_italia` is not run on them."""
 
 CUP_COLUMNS = ["date", "competition", "home_team", "away_team", "home_goals", "away_goals"]
 """The columns of the table of cup matches."""
@@ -229,22 +235,42 @@ def _with_competition(table: pd.DataFrame, competition: str) -> pd.DataFrame:
 def update_cup_matches(
     seasons: Iterable[Season],
     *,
+    matches: pd.DataFrame | None = None,
     data_dir: Path = config.DATA_DIR,
     client: HttpClient | None = None,
     refresh: bool = False,
     now: datetime | None = None,
 ) -> pd.DataFrame:
-    """Build the table of cup matches of ``seasons``, save it and return it.
+    """Build the table of cup matches of ``seasons``, check it, save it and return it.
+
+    Args:
+        seasons: The seasons to include.
+        matches: The Serie A match table. When given, the Coppa Italia of
+            every finished season (except the known gaps,
+            :data:`COPPA_ITALIA_GAPS`) is checked with
+            :func:`check_coppa_italia` before anything is saved, so a failed
+            build never replaces a good table.
+        data_dir: The root data folder (tests use a temporary folder).
+        client: The HTTP client to download with (tests pass a fake one).
+        refresh: If true, download every article again.
+        now: The current time (tests use it to simulate a given date).
 
     Raises:
         UnknownTeamError, DownloadError: See :func:`season_cup_matches`.
+        DataValidationError: If the check fails.
     """
+    now = now or datetime.now(tz=UTC)
+    seasons = list(seasons)
     client = client or HttpClient()
     raw_dir = config.raw_dir(data_dir)
     parts = [
         season_cup_matches(season, client, raw_dir, refresh=refresh, now=now) for season in seasons
     ]
     table = pd.concat(parts, ignore_index=True)
+    if matches is not None:
+        current = Season.containing(now.date())
+        finished = [s for s in seasons if s < current and s not in COPPA_ITALIA_GAPS]
+        check_coppa_italia(table, matches, finished)
     write_parquet_atomic(table, cups_path(data_dir))
     log.info("Saved %d cup matches to %s", len(table), cups_path(data_dir))
     return table

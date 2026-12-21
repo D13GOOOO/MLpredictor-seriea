@@ -38,7 +38,8 @@ import pandas as pd
 from seriea import __version__
 from seriea.context import CONTEXT_GROUPS, add_context
 from seriea.data import load_matches, update_matches
-from seriea.data.cups import load_cup_matches
+from seriea.data.cups import FIRST_SEASON as FIRST_CUP_SEASON
+from seriea.data.cups import load_cup_matches, update_cup_matches
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.summary import season_overview
@@ -117,12 +118,19 @@ def cmd_update(args: argparse.Namespace) -> int:
 
     After the matches it downloads the weather at each of them (see
     :mod:`seriea.data.weather`): one request per stadium, about a minute.
+    Then the matches the clubs played in the European cups, the Coppa Italia
+    and the Supercoppa (see :mod:`seriea.data.cups`): a few hundred articles
+    of Wikipedia the first time, about fifteen minutes, and only those of
+    the running season afterwards.
     """
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
     print(f"OK: {len(matches)} matches across {seasons} seasons.")
     update_weather(matches)
     print("OK: weather of every match.")
+    cup_seasons = Season.span(max(args.first, FIRST_CUP_SEASON), args.last or Season.current())
+    cups = update_cup_matches(cup_seasons, matches=matches, refresh=args.refresh)
+    print(f"OK: {len(cups)} matches of Serie A clubs in other competitions.")
     return 0
 
 
