@@ -103,7 +103,7 @@ def test_wikipedia_writes_seasons_with_an_en_dash() -> None:
 
 
 def test_a_season_gives_the_matches_of_italian_clubs_in_every_competition(tmp_path: object) -> None:
-    """European matches of Italian clubs, the Coppa Italia and the Supercoppa, with canonical names."""
+    """European matches of Italian clubs, the Coppa and the Supercoppa, with canonical names."""
     session = FakeSession(_wikipedia_2010())
 
     cups = season_cup_matches(Season(2010), _client(session), tmp_path, now=NOW)  # type: ignore[arg-type]
@@ -122,7 +122,7 @@ def test_a_season_gives_the_matches_of_italian_clubs_in_every_competition(tmp_pa
 
 
 def test_an_unknown_italian_club_in_europe_stops_the_build(tmp_path: object) -> None:
-    """Every Italian club in a European cup is a Serie A club: an unknown name is an error to fix."""
+    """Every Italian club in a European cup is a known club: an unknown name is an error."""
     pages = _wikipedia_2010()
     pages[page_url("2010–11 UEFA Europa League")] = _page(
         _box("2010-9-16", "Napoli FC Typo|ITA", "0–0", "Utrecht|NED")
@@ -195,5 +195,12 @@ def test_every_serie_a_club_plays_the_coppa_italia() -> None:
     with pytest.raises(DataValidationError, match="Chievo"):
         check_coppa_italia(cups, matches, [Season(2010)])
 
-    cups.loc[1] = [pd.Timestamp("2010-11-24"), "Coppa Italia", "Chievo", "Pescina"]
-    check_coppa_italia(cups, matches, [Season(2010)])  # complete: no error
+    chievo = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2010-11-24"]),
+            "competition": ["Coppa Italia"],
+            "home_team": ["Chievo"],
+            "away_team": ["Pescina"],
+        }
+    )
+    check_coppa_italia(pd.concat([cups, chievo]), matches, [Season(2010)])  # complete: no error

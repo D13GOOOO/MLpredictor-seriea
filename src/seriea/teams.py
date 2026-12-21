@@ -45,6 +45,9 @@ ALIASES: dict[str, str] = {
     "AC Milan": "Milan",
     "Parma Calcio 1913": "Parma",  # the club's name after its 2015 refoundation
     "SPAL 2013": "Spal",
+    # Wikipedia's articles on the European cups and the Coppa Italia:
+    "Inter Milan": "Inter",
+    "Internazionale": "Inter",
 }
 """Other spellings of known clubs, each mapped to its canonical name."""
 

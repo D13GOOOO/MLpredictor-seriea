@@ -73,6 +73,8 @@ select = [
 # in the files that read it, the dash is the data, not a typo.
 "src/seriea/data/wikipedia.py" = ["RUF001", "RUF002", "RUF003"]
 "tests/test_wikipedia.py" = ["RUF001", "RUF002", "RUF003"]
+"src/seriea/data/cups.py" = ["RUF001", "RUF002", "RUF003"]
+"tests/test_cups.py" = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 strict = true
