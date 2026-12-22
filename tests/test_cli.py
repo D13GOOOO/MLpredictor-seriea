@@ -31,6 +31,8 @@ def test_evaluate_prints_the_comparison(
         assert expected in output
     assert "Calibration of the dixon-coles model" in output
     assert "Calibration of the expected-goals model" in output
+    assert "Calibration of the two-speed model" in output
+    assert "Calibration of the past-odds model" in output
     assert "More than 2.5 goals" in output
     # The goals models are compared with the bookmakers on over/under too.
     over_under = output.split("More than 2.5 goals")[1]

@@ -97,7 +97,9 @@ from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
 from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.market import MARKET_SOURCES, MarketModel
+from seriea.models.past_odds import PastOddsModel
 from seriea.models.poisson import PoissonModel, over_forecast
+from seriea.models.two_speed import TwoSpeedModel
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
@@ -220,8 +222,9 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model, the three goals models (Poisson, Dixon-Coles and expected
-    goals) and the bookmakers. Each is trained only on the seasons before the one it
+    Elo model, the goals models (Poisson, Dixon-Coles, expected goals,
+    two-speed and past-odds, which learns from the odds of earlier matches)
+    and the bookmakers. Each is trained only on the seasons before the one it
     forecasts, or for the goals models on the weeks before (see
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
@@ -232,7 +235,13 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    goals_models = [PoissonModel(), DixonColesModel(), ExpectedGoalsModel()]
+    goals_models = [
+        PoissonModel(),
+        DixonColesModel(),
+        ExpectedGoalsModel(),
+        TwoSpeedModel(),
+        PastOddsModel(),
+    ]
     models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
@@ -274,7 +283,9 @@ def _evaluate_market_track(matches: pd.DataFrame, seasons: Sequence[Season], odd
     """
     source = odds if odds in MARKET_SOURCES else "avg"
     track = MarketModel(source=source)
-    reference = BookmakerModel(source)
+    # The track reads the odds with the margin removed in proportion, so its
+    # reference does too: the difference is then the translation into goals alone.
+    reference = BookmakerModel(source, margin="proportional")
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in (track, reference)}
     print(
         "\nModel + market track (reported apart: it uses the odds). "
