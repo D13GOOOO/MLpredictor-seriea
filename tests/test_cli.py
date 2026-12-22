@@ -30,10 +30,12 @@ def test_evaluate_prints_the_comparison(
     for expected in ("bookmakers (avg)", "elo", "poisson", "frequencies", "uniform", "Calibration"):
         assert expected in output
     assert "Calibration of the dixon-coles model" in output
+    assert "Calibration of the expected-goals model" in output
     assert "More than 2.5 goals" in output
     # The goals models are compared with the bookmakers on over/under too.
     over_under = output.split("More than 2.5 goals")[1]
     assert "dixon-coles" in over_under
+    assert "expected-goals" in over_under
     # The model + market track comes last, in a section of its own.
     market = output.split("Model + market track")[1]
     assert "market goals (avg)" in market
