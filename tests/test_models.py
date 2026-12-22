@@ -35,6 +35,45 @@ def test_implied_probabilities_remove_the_margin() -> None:
     assert margin(odds)[0] == pytest.approx(0.0275, abs=1e-4)
 
 
+def test_the_power_method_takes_more_margin_from_the_long_shots() -> None:
+    """One power per match makes the probabilities add up to 1, and favours the favourite.
+
+    Bookmakers load more of their margin on unlikely outcomes, so removing it
+    in proportion leaves long shots too likely.
+    """
+    odds = pd.DataFrame({"home": [1.25, 2.5], "draw": [6.0, 3.2], "away": [11.0, 2.9]})
+    proportional = implied_probabilities(odds)
+    power = implied_probabilities(odds, margin="power")
+
+    assert power.sum(axis=1) == pytest.approx([1.0, 1.0])
+    assert power[0, 0] > proportional[0, 0]
+    assert power[0, 2] < proportional[0, 2]
+    # The same power for the three outcomes of a match.
+    powers = np.log(power) / np.log(1.0 / odds.to_numpy())
+    assert np.ptp(powers, axis=1) == pytest.approx([0.0, 0.0], abs=1e-9)
+
+
+def test_the_power_method_leaves_unusable_odds_empty_and_knows_its_name() -> None:
+    """Missing prices stay missing, and an unknown method is refused."""
+    odds = pd.DataFrame({"home": [np.nan, 2.0], "draw": [3.0, 3.5], "away": [3.0, 4.0]})
+    assert np.isnan(implied_probabilities(odds, margin="power")[0]).all()
+    with pytest.raises(ValueError, match="margin"):
+        implied_probabilities(odds, margin="shin")
+
+
+def test_the_bookmakers_model_removes_the_margin_with_a_power() -> None:
+    """The benchmark uses the better method; the other stays available."""
+    matches = synthetic_league(seasons=2)
+    odds = matches[["odds_avg_home", "odds_avg_draw", "odds_avg_away"]]
+    for model, margin in (
+        (BookmakerModel(), "power"),
+        (BookmakerModel(margin="proportional"), "proportional"),
+    ):
+        assert model.predict(matches).to_numpy() == pytest.approx(
+            implied_probabilities(odds, margin=margin)
+        )
+
+
 def test_unusable_odds_give_no_forecast() -> None:
     """A missing price, or one of 1 or less, leaves the row empty rather than guessing."""
     odds = pd.DataFrame([[2.0, np.nan, 3.0], [1.0, 5.0, 9.0]])
