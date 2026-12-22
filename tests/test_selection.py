@@ -11,8 +11,11 @@ import pytest
 from seriea.evaluation.selection import (
     compare_feature_groups,
     compare_market_weights,
+    gain_over,
     is_selected,
 )
+from seriea.models.baselines import UniformModel
+from seriea.models.dixon_coles import DixonColesModel
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -54,6 +57,20 @@ def test_a_useful_feature_is_selected() -> None:
     assert table.loc["signal", "selected"]
     gains = table["rps_gain"].astype(float)
     assert gains["signal"] > gains["noise"]
+
+
+def test_a_better_model_is_selected_over_a_worse_one() -> None:
+    """Two models are compared match by match, and the rule applied to the difference."""
+    matches = synthetic_league(seasons=3, teams=8)
+    model, naive = DixonColesModel(), UniformModel()
+
+    better = gain_over(matches, [Season(2012)], model, naive)
+    worse = gain_over(matches, [Season(2012)], naive, model)
+
+    assert better.selected and not worse.selected
+    assert better.gain == pytest.approx(-worse.gain)
+    assert better.standard_error == pytest.approx(worse.standard_error)
+    assert better.rps < worse.rps
 
 
 # --- The model + market track ------------------------------------------------------------

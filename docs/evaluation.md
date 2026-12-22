@@ -72,6 +72,7 @@ standard error. A gap smaller than about two standard errors could be chance.
 | `elo` | Each team's Elo rating before the match. The rating gap is turned into three probabilities by an ordered logistic regression fitted on the previous 15 seasons, where a match counts half as much every three years it ages. | `models/elo.py`, `models/ordered_logit.py` |
 | `poisson` | Each team's attack and defence strength, refitted every week on the previous two years with a ridge prior; goals as Poisson counts, so it forecasts scores too. | `models/poisson.py`, `models/scores.py` |
 | `dixon-coles` | The Poisson model with time-decay weights (half-life of one year) and the Dixon–Coles correction for low scores, its ρ re-estimated every week. | `models/dixon_coles.py`, `models/scores.py` |
+| `expected-goals` | The Dixon–Coles model with its strengths fitted on 80% goals and 20% chances created: xG, or shots on target where there is none (half-life of 270 days). | `models/expected_goals.py` |
 | `bookmakers` | The betting odds, with the bookmaker's margin removed by proportional normalisation. The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
@@ -86,6 +87,7 @@ The 4,329 matches with average pre-match odds (all of them except one in
 | Model | Log loss | RPS | Brier | RPS gap from bookmakers |
 |---|---|---|---|---|
 | bookmakers (avg) | 0.9493 | **0.1885** | 0.5623 | — |
+| expected-goals | 0.9668 | 0.1937 | 0.5741 | +0.0052 ± 0.0007 |
 | dixon-coles | 0.9676 | 0.1940 | 0.5746 | +0.0055 ± 0.0007 |
 | elo | 0.9683 | 0.1944 | 0.5753 | +0.0059 ± 0.0008 |
 | poisson | 0.9735 | 0.1956 | 0.5782 | +0.0071 ± 0.0008 |
@@ -173,13 +175,22 @@ whole analysis is in [goals.md](goals.md).
 
 ### Phase 6: Dixon–Coles and time decay
 
-The Dixon–Coles model is the best so far, but only level with Elo
+The Dixon–Coles model was the best up to then, but only level with Elo
 (−0.0004 ± 0.0005 in RPS). It is clearly better than the Poisson model
 (−0.0016 ± 0.0003), and taking the changes one at a time shows why: almost
 all of the gain comes from the time-decay weights, while the correction for
 low scores fixes the draws (24.8% predicted on average, 25.3% observed,
 against 23.6% for Poisson) without moving the RPS. Details in
 [goals.md](goals.md#the-dixoncoles-model).
+
+### Phase 8: expected goals
+
+Fitting the strengths on 80% goals and 20% chances created makes the best
+model so far: 0.00029 ± 0.00015 of RPS better than Dixon–Coles, in nine seasons
+of twelve. The tuning seasons have no xG, so the share was chosen there with
+shots on target in its place. A second search on the real xG, choosing the
+settings again before every season on the seasons before it, did not clearly
+improve on them (0.00015 ± 0.00025). Details in [xg.md](xg.md).
 
 ### The sealed final check
 
@@ -196,7 +207,8 @@ Choosing a model's settings is also a form of learning, so it must not use
 the test seasons. The seasons are split in two:
 
 - **2005-06 to 2014-15: tuning.** Settings are chosen here (`seriea tune-elo`,
-  `seriea tune-recency`, `seriea tune-poisson`, `seriea tune-dixon-coles`).
+  `seriea tune-recency`, `seriea tune-poisson`, `seriea tune-dixon-coles`,
+  `seriea tune-xg`).
 - **2015-16 onwards: testing.** The chosen settings are evaluated here, once.
 - **From January 2027: sealed.** Left out of everything until the final check.
 

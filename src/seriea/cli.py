@@ -19,6 +19,8 @@ Examples::
     seriea tune-recency               # search how fast old matches should fade
     seriea tune-poisson               # search the Poisson model's window and ridge
     seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
+    seriea tune-xg                    # how much the strengths should learn from chances, not goals
+    seriea tune-xg-forward            # the same on the real xG, choosing again before every season
     seriea select-context             # which context features clearly help, on past seasons
     seriea tune-market                # does the model add anything to the bookmakers' odds?
     seriea -v update                  # same as update, with detailed log messages
@@ -50,7 +52,7 @@ from seriea.data.validation import DataValidationError
 from seriea.data.weather import load_weather, update_weather
 from seriea.evaluation import holdout
 from seriea.evaluation.backtest import BacktestError, walk_forward
-from seriea.evaluation.metrics import calibration_table
+from seriea.evaluation.metrics import calibration_table, paired_difference
 from seriea.evaluation.report import (
     common_matches,
     compare_models,
@@ -61,18 +63,27 @@ from seriea.evaluation.selection import (
     MARKET_WEIGHTS,
     compare_feature_groups,
     compare_market_weights,
+    gain_over,
+    is_selected,
 )
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
     DIXON_COLES_GRID,
+    EXPECTED_GOALS_GRID,
     POISSON_GRID,
     RECENCY_GRID,
     TEST_SEASONS_START,
     TUNING_SEASONS,
+    XG_CHOICE_SEASONS,
+    XG_FORWARD_GRID,
+    choose_season_by_season,
     elo_defaults,
+    expected_goals_defaults,
+    expected_goals_scores,
     goals_defaults,
     rank_of_defaults,
     tune_elo,
+    tune_expected_goals,
     tune_poisson,
 )
 from seriea.models.baselines import FrequencyModel, UniformModel
@@ -84,6 +95,7 @@ from seriea.models.bookmakers import (
 )
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
+from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.market import MARKET_SOURCES, MarketModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
@@ -208,19 +220,19 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model, the two goals models (Poisson and Dixon-Coles) and the
-    bookmakers. Each is trained only on the seasons before the one it
+    Elo model, the three goals models (Poisson, Dixon-Coles and expected
+    goals) and the bookmakers. Each is trained only on the seasons before the one it
     forecasts, or for the goals models on the weeks before (see
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
     models, and the goals models' forecasts of more than 2.5 goals against the
     bookmakers' over/under odds. Last, apart, the model + market track (see
-    :mod:`seriea.models.market`). It takes two or three minutes on the full table.
+    :mod:`seriea.models.market`). It takes a few minutes on the full table.
     """
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    goals_models = [PoissonModel(), DixonColesModel()]
+    goals_models = [PoissonModel(), DixonColesModel(), ExpectedGoalsModel()]
     models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
@@ -353,6 +365,72 @@ def cmd_tune_dixon_coles(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_tune_xg(args: argparse.Namespace) -> int:
+    """``seriea tune-xg``: how much the strengths should learn from the chances created.
+
+    Two steps, both fixed in advance in ``docs/xg.md``: rank every
+    combination of share, half-life and ridge; then compare the current
+    defaults, which are the winner of that search, with the Dixon-Coles
+    model, and let the selection rule say whether to keep them. The tuning
+    seasons have no xG, so shots on target stand in for it. About half
+    an hour.
+    """
+    _run_tuning(
+        args,
+        lambda matches, seasons: tune_expected_goals(matches, seasons, EXPECTED_GOALS_GRID),
+        expected_goals_defaults(),
+        "expected goals",
+    )
+    seasons = Season.span(args.first, args.last)
+    result = gain_over(
+        holdout.seal(load_matches()), seasons, ExpectedGoalsModel(), DixonColesModel()
+    )
+    print(
+        f"\nThe defaults score {result.rps:.5f}, Dixon-Coles {result.reference_rps:.5f}: "
+        f"a gain of {result.gain:.5f} +/- {result.standard_error:.5f}."
+    )
+    verdict = "the chances help, keep them" if result.selected else "not enough to be kept"
+    print(f"Verdict: {verdict}.")
+    return 0
+
+
+def cmd_tune_xg_forward(args: argparse.Namespace) -> int:
+    """``seriea tune-xg-forward``: choose the expected goals settings on the real xG.
+
+    The seasons with xG are test seasons, so the settings are chosen again
+    before each of them, on the seasons before it only (see
+    :func:`seriea.evaluation.tuning.choose_season_by_season`), and the
+    forecasts put together this way are compared with the current defaults.
+    The rule was fixed in ``docs/xg.md``. It backtests 198 combinations, one
+    after the other: about two hours.
+    """
+    matches = _load_unsealed_matches()
+    seasons = Season.span(args.first, args.last or _latest_season(matches))
+    first = Season(args.first.start_year + XG_CHOICE_SEASONS)
+    scores = expected_goals_scores(matches, seasons, XG_FORWARD_GRID)
+    chosen, rps = choose_season_by_season(scores, matches["season"], first)
+    names = list(XG_FORWARD_GRID)
+    print(f"Settings chosen before each season, on the seasons from {args.first}:\n")
+    _print_table(pd.DataFrame(chosen.tolist(), index=chosen.index, columns=names))
+
+    defaults = expected_goals_defaults()
+    combinations: list[object] = list(scores.columns)
+    in_use = combinations.index(tuple(defaults[name] for name in names))
+    current = scores.loc[rps.index].iloc[:, in_use]
+    difference, error = paired_difference(rps, current)
+    print(
+        f"\nChosen season by season {rps.mean():.5f}, current defaults {current.mean():.5f}: "
+        f"a gain of {-difference:.5f} +/- {error:.5f} on {len(rps)} matches."
+    )
+    winner = scores.columns[int(scores.mean().to_numpy().argmin())]
+    best = ", ".join(f"{name} {value:g}" for name, value in zip(names, winner, strict=True))
+    if is_selected(-difference, error):
+        print(f"Verdict: choosing on the real xG helps; the best settings overall: {best}.")
+    else:
+        print("Verdict: choosing on the real xG does not clearly help, keep the defaults.")
+    return 0
+
+
 def cmd_select_context(args: argparse.Namespace) -> int:
     """``seriea select-context``: which groups of context features clearly help.
 
@@ -471,6 +549,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
         ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
+        ("tune-xg", "how much to learn from chances, not goals", cmd_tune_xg),
         ("select-context", "which context features clearly help", cmd_select_context),
         ("tune-market", "does the model add anything to the market", cmd_tune_market),
     )
@@ -492,6 +571,26 @@ def build_parser() -> argparse.ArgumentParser:
         )
         tune.add_argument("--top", type=int, default=10, help="how many settings to show")
         tune.set_defaults(handler=handler)
+
+    # The search on the real xG runs on the seasons that have it, not on the tuning seasons.
+    forward = commands.add_parser(
+        "tune-xg-forward", help="choose the expected goals settings on the real xG, honestly"
+    )
+    forward.add_argument(
+        "--from",
+        dest="first",
+        type=_season,
+        default=TEST_SEASONS_START,
+        help=f"first season to choose on (default: {TEST_SEASONS_START})",
+    )
+    forward.add_argument(
+        "--to",
+        dest="last",
+        type=_season,
+        default=None,
+        help="last season to judge (default: the latest in the table)",
+    )
+    forward.set_defaults(handler=cmd_tune_xg_forward)
     return parser
 
 

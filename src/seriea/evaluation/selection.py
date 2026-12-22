@@ -19,12 +19,15 @@ thing (the two standings numbers, say) enter or leave together.
 
 The same rule decides the *model + market* track (see
 :mod:`seriea.models.market`): the model's share in the combination with the
-market is kept only if it beats the market alone by one standard error.
+market is kept only if it beats the market alone by one standard error. And
+so does the expected goals model (:mod:`seriea.models.expected_goals`): it is
+kept only if it beats the Dixon-Coles model it is built on (:func:`gain_over`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -47,6 +50,51 @@ finer near zero, where a model that adds a little to the market would land."""
 def is_selected(gain: float, standard_error: float) -> bool:
     """The selection rule: a positive RPS gain of at least one standard error."""
     return gain > 0 and gain >= SELECTION_THRESHOLD * standard_error
+
+
+@dataclass(frozen=True)
+class Gain:
+    """How much one model improves on another, and what the rule says of it.
+
+    Attributes:
+        rps: The model's average RPS.
+        reference_rps: The average RPS of the model it is compared with.
+        gain: The second minus the first: positive when the model is better.
+        standard_error: The standard error of the gain, match by match.
+        selected: Whether the gain passes the selection rule.
+    """
+
+    rps: float
+    reference_rps: float
+    gain: float
+    standard_error: float
+    selected: bool
+
+
+def gain_over(
+    matches: pd.DataFrame, seasons: Sequence[Season], model: Model, reference: Model
+) -> Gain:
+    """Backtest ``model`` and ``reference`` on ``seasons`` and apply the rule to the difference.
+
+    Only the matches both models forecast are compared.
+    """
+    forecasts = {
+        "model": walk_forward(matches, model, seasons),
+        "reference": walk_forward(matches, reference, seasons),
+    }
+    common = common_matches(forecasts)
+    rps = {
+        name: score_forecast(forecast.loc[common], matches["result"])["rps"]
+        for name, forecast in forecasts.items()
+    }
+    difference, error = paired_difference(rps["model"], rps["reference"])
+    return Gain(
+        rps=float(rps["model"].mean()),
+        reference_rps=float(rps["reference"].mean()),
+        gain=-difference,  # a lower score is better, so a gain is a negative difference
+        standard_error=error,
+        selected=is_selected(-difference, error),
+    )
 
 
 def compare_feature_groups(
