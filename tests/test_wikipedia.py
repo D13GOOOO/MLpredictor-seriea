@@ -14,9 +14,11 @@ import pandas as pd
 
 from seriea.data.http import HttpClient
 from seriea.data.wikipedia import (
+    ITALIAN_GOAL_COLUMNS,
     fetch_page,
     list_titles,
     page_url,
+    parse_italian_goals,
     parse_italian_match_boxes,
     parse_match_boxes,
     titles_url,
@@ -249,6 +251,81 @@ def test_italian_match_boxes_are_read_too() -> None:
     assert boxes["home_goals"].tolist() == [0, 3]
     assert boxes["away_goals"].tolist() == [1, 1]
     assert boxes["home_country"].isna().all()
+
+
+SCORER_BOXES = """
+{{Incontro di club
+|Giornomese = 26 agosto
+|Anno = 2007
+|Turno = 1ª giornata
+|Squadra 1 = Napoli
+|Squadra 2 = Cagliari
+|Punteggio 1 = 0
+|Punteggio 2 = 2
+|Marcatori 2 = {{Goal|49}} [[Alessandro Matri|Matri]]<br/>{{Goal|59|rig.}} [[Pasquale Foggia]]
+}}
+{{Incontro di club
+|Giornomese = 2 settembre
+|Anno = 2007
+|Turno = 2ª giornata
+|Squadra 1 = {{Calcio Cagliari|N}}
+|Squadra 2 = Juventus
+|Punteggio 1 = 3
+|Punteggio 2 = 1
+|Marcatori 1 = [[Alessandro Matri|Matri]] {{gol|20||81}}<br/ >[[Daniele Conti]] {{Gol|45+2}}
+|Marcatori 2 = {{Goal|30|aut.}} [[Michele Canini|Canini]]
+}}
+"""
+
+
+def test_the_scorers_of_italian_boxes_are_read_with_their_goals() -> None:
+    """Each side's scorers, linked to their articles, with one goal per minute listed.
+
+    Editors write the minutes before or after the name, with ``{{Goal}}`` or
+    ``{{Gol}}``, several minutes in one template (``{{gol|20||81}}``: two
+    goals, the empty field being the note of the first), and separate the
+    scorers with ``<br/>`` in several spellings. A minute noted ``aut.`` is an
+    own goal: it counts for the side whose field lists it, but is the other
+    side's player's.
+    """
+    goals = parse_italian_goals(SCORER_BOXES)
+
+    assert list(goals.columns) == ITALIAN_GOAL_COLUMNS
+    rows = goals[["round", "home_team", "side", "player", "goals", "own_goal"]].values.tolist()
+    assert rows == [
+        ["1ª giornata", "Napoli", "away", "Alessandro Matri", 1, False],
+        ["1ª giornata", "Napoli", "away", "Pasquale Foggia", 1, False],
+        ["2ª giornata", "Cagliari", "home", "Alessandro Matri", 2, False],
+        ["2ª giornata", "Cagliari", "home", "Daniele Conti", 1, False],
+        ["2ª giornata", "Cagliari", "away", "Michele Canini", 1, True],
+    ]
+    assert goals["date"].tolist()[0] == pd.Timestamp("2007-08-26")
+    assert goals["away_team"].tolist()[-1] == "Juventus"
+
+
+def test_an_italian_year_followed_by_a_reference_is_read() -> None:
+    """Editors cite a source right after the year (the matches moved by COVID in 2020)."""
+    box = """
+{{Incontro di club
+|Giornomese = 20 giugno
+|Anno = 2020<ref name="rinvio">{{cita web|url=https://example.org|titolo=Rinvio}}</ref>
+|Turno = 27ª giornata
+|Squadra 1 = Torino
+|Squadra 2 = Parma
+|Punteggio 1 = 1
+|Punteggio 2 = 1
+|Marcatori 1 = [[Andrea Belotti]] {{Goal|90|rig.}}
+}}
+"""
+    assert parse_italian_match_boxes(box)["date"].tolist() == [pd.Timestamp("2020-06-20")]
+    assert parse_italian_goals(box)["player"].tolist() == ["Andrea Belotti"]
+
+
+def test_a_page_without_scorers_gives_an_empty_table_with_the_columns() -> None:
+    goals = parse_italian_goals("No boxes here.")
+
+    assert goals.empty
+    assert list(goals.columns) == ITALIAN_GOAL_COLUMNS
 
 
 # --- Downloading -----------------------------------------------------------------

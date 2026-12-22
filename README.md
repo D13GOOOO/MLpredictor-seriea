@@ -65,9 +65,8 @@ flowchart TB
         FD["football-data.co.uk<br/>results · match stats · odds"]
         IA["Internet Archive<br/>archived Understat xG"]
         FX["Fixture list<br/>phase 12"]
-        WD["Wikidata · Open-Meteo · Wikipedia<br/>stadiums · weather<br/>cup matches"]
-        MORE["Players<br/>phase 7.5"]
-        FD ~~~ IA ~~~ WD ~~~ FX ~~~ MORE
+        WD["Wikidata · Open-Meteo · Wikipedia<br/>stadiums · weather<br/>cup matches · transfers"]
+        FD ~~~ IA ~~~ WD ~~~ FX
     end
 
     subgraph DATA["② Data layer · seriea.data"]
@@ -83,7 +82,7 @@ flowchart TB
         direction LR
         ELO["Elo ratings<br/>online updates · carry-over"]
         DECAY["Time-decay weights<br/>exponential half-life"]
-        CTX["Context covariates<br/>rest · standings · travel<br/>weather · cup fatigue<br/>fixed selection rule"]
+        CTX["Context covariates<br/>rest · standings · travel<br/>weather · cup fatigue<br/>squad changes<br/>fixed selection rule"]
         FT["Feature table<br/>form · rolling xG<br/>phase 9"]
         ELO ~~~ DECAY ~~~ CTX ~~~ FT
     end
@@ -145,7 +144,7 @@ flowchart TB
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,K3 source
     class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,WF,SC,TUNE,CLI,K1 done
-    class FX,MORE,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class FX,FT,XG,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -421,7 +420,7 @@ pull request:
 | 7.2 Context ✅ | Done: [docs/context.md](docs/context.md). Rest days, the standings situation, the away side's travel (stadiums from Wikidata) and the weather (Open-Meteo), as covariates of the goals models, judged by a fixed rule: none of them helps enough to be kept. Coaches were left out after measuring Wikidata's coverage (35% in the tuning seasons) |
 | 7.3 European and cup matches ✅ | Done: [docs/cups.md](docs/cups.md). Every match of Serie A clubs in the European cups, the Coppa Italia and the Supercoppa since 1995-96 (4,245, fixtures to come included), read from Wikipedia's match boxes after openfootball and football-data.org's free tier proved too incomplete, and checked against both. Rest across all competitions and the days to the next cup match vary far more than rest in Serie A alone, and show the expected effect (about 5% fewer goals for a tired side), but too small to pass the selection rule |
 | 7.4 Market information ✅ | Done: [docs/market.md](docs/market.md). The market's expected goals, from the result and over/under odds (a probability for every score, at a cost of 0.0001 of RPS); a *model + market* track, reported apart, where every share of our model makes the market worse; and the value of the late news: closing odds beat those of two or three days before by only 0.0005 to 0.0008, a seventh of the gap |
-| 7.5 Players | Line-ups, injuries and suspensions, player statistics and market values, as far as free sources allow: no paid services are used, so line-ups and injuries with history are only available for research (transfermarkt-datasets, which stops in July 2026) |
+| 7.5 Players ✅ | Done: [docs/squads.md](docs/squads.md). No free source has line-ups, minutes or injuries with history; Italian Wikipedia's article on each club's season has every league scorer and the summer transfers since 2004-05 (checked: the scorers add up to the goals in our table). From them, the goals each club let go and signed in the summer, used once the window closes: they do not improve the forecasts, not even in the first weeks of the season |
 
 **Try everything, keep what demonstrably helps.** Every source is a
 candidate, but a candidate becomes part of the model only if it improves the
@@ -460,7 +459,9 @@ results led to four adjustments:
   last days before a match is worth: the closing odds beat those of two or
   three days before by 0.0005 to 0.0008 of RPS. Line-ups and injuries can
   close at most that part of the gap; the rest of the market's edge is a
-  better reading of the teams, there days before.
+  better reading of the teams, there days before. *Phase 7.5 found no free
+  line-ups to try, and the summer transfers, the only player information
+  free for every season, did not help.*
 
 ## Project layout
 
@@ -483,10 +484,12 @@ src/seriea/
 │   ├── weather.py        the weather at each match, from Open-Meteo
 │   ├── wikipedia.py      reading match boxes out of Wikipedia's articles
 │   ├── cups.py           the clubs' matches in the European cups and the Coppa Italia
+│   ├── squads.py         who each club let go and signed in the summer, and their goals
 │   └── summary.py        overviews for the CLI and notebooks
 ├── context/          circumstances of a match, as covariates for the goals models
 │   ├── schedule.py       rest days
 │   ├── fixtures.py       rest across all competitions, days to the next cup match
+│   ├── squad.py          the goals each side lost and signed in the summer
 │   ├── standings.py      what each side still has to play for
 │   ├── travel.py         stadium coordinates and the away side's travel
 │   └── weather.py        rain, heat and wind
@@ -561,9 +564,11 @@ the selection rule requires, so none is used. Phase 7.4 turned to the
 market itself: combined with the bookmakers' odds, every share of our model
 makes them worse, and the news of the last days before kick-off (line-ups,
 injuries) is worth only a seventh of the gap, so the market's edge is there
-days before. The details are in [docs/evaluation.md](docs/evaluation.md),
-[docs/goals.md](docs/goals.md), [docs/context.md](docs/context.md),
-[docs/cups.md](docs/cups.md) and [docs/market.md](docs/market.md).
+days before. Phase 7.5 measured the summer transfer market (the goals each
+club let go and signed, from Italian Wikipedia): no gain either. The details
+are in [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
+[docs/context.md](docs/context.md), [docs/cups.md](docs/cups.md),
+[docs/market.md](docs/market.md) and [docs/squads.md](docs/squads.md).
 
 ## Data sources
 
@@ -582,7 +587,9 @@ days before. The details are in [docs/evaluation.md](docs/evaluation.md),
 - [Wikipedia](https://en.wikipedia.org/) (English, and Italian for the oldest
   editions of the Coppa Italia): the dates and scores of the matches Serie A
   clubs played in the European cups, the Coppa Italia and the Supercoppa
-  since 1995-96, read from its articles' match boxes. Wikipedia's text is
+  since 1995-96, read from its articles' match boxes; and, from
+  [Italian Wikipedia](https://it.wikipedia.org/)'s article on each club's
+  season, the league scorers and the summer transfers since 2004-05. Wikipedia's text is
   licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
   the project takes only facts from it.
 

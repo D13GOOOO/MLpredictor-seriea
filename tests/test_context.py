@@ -132,7 +132,16 @@ def test_add_context_adds_every_group_s_columns(monkeypatch: pytest.MonkeyPatch)
             "away_team": ["Foreign club"],
         }
     )
-    table = add_context(matches, weather, cups)
+    squads = pd.DataFrame(
+        {
+            "season": [matches["season"].iloc[-1]],
+            "team": [matches["home_team"].iloc[-1]],
+            "squad_lost": [0.1],
+            "squad_new": [0.05],
+            "window_closes": pd.to_datetime(["2013-08-31"]),
+        }
+    )
+    table = add_context(matches, weather, cups, squads)
 
     for covariates in CONTEXT_GROUPS.values():
         for name in covariates:

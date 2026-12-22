@@ -109,4 +109,5 @@ seasons.
 A negative result, and a useful one: it rules out cheap explanations of the
 bookmakers' edge. The covariate machinery built here (effects learned with
 the strengths, a fixed selection rule) is what the next sub-phases use for
-European fatigue (7.3) and market information (7.4).
+European fatigue (7.3), market information (7.4) and the summer squad
+changes (7.5, the group `squad`: not kept either, see `docs/squads.md`).
