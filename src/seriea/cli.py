@@ -214,19 +214,19 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     """``seriea evaluate``: backtest every model and compare them on the same matches.
 
     The models are the two baselines (uniform, historical frequencies), the
-    Elo model, the two goals models (Poisson and Dixon-Coles) and the
-    bookmakers. Each is trained only on the seasons before the one it
+    Elo model, the three goals models (Poisson, Dixon-Coles and expected
+    goals) and the bookmakers. Each is trained only on the seasons before the one it
     forecasts, or for the goals models on the weeks before (see
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
     models, and the goals models' forecasts of more than 2.5 goals against the
     bookmakers' over/under odds. Last, apart, the model + market track (see
-    :mod:`seriea.models.market`). It takes two or three minutes on the full table.
+    :mod:`seriea.models.market`). It takes a few minutes on the full table.
     """
     matches = _load_unsealed_matches()
     seasons = Season.span(args.first, args.last or _latest_season(matches))
     bookmakers = BookmakerModel(args.odds)
-    goals_models = [PoissonModel(), DixonColesModel()]
+    goals_models = [PoissonModel(), DixonColesModel(), ExpectedGoalsModel()]
     models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
     forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
 
