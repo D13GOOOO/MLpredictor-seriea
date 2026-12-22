@@ -2,6 +2,7 @@
 
 import pandas as pd
 import pytest
+
 from seriea.context.squad import SQUAD_COVARIATES, add_squad
 
 PER_MATCH = 38
