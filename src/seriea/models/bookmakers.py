@@ -13,16 +13,22 @@ twice for mistakes before believing it).
 probability the bet would break even. For a whole match, though, the three
 "probabilities" add up to *more* than 100%, typically 105-108% for the
 average bookmaker. The excess is the **margin**: the bookmaker's built-in
-profit. To recover a forecast we must remove it. We use the simplest method,
-dividing each of the three numbers by their sum, so that they add up to 1::
+profit. To recover a forecast we must remove it, and there are two ways here:
 
-    odds 2.50 / 3.40 / 3.00  ->  0.400 + 0.294 + 0.333 = 1.027 (2.7% margin)
-                             ->  0.389 / 0.286 / 0.324
+* **in proportion**: divide each of the three numbers by their sum, so that
+  they add up to 1. Anyone can check it with a calculator::
 
-More refined methods exist (Shin's method, the power method), because
-bookmakers tend to load more of their margin onto the long shots; the
-difference they make is small next to the differences between models, so we
-keep the method that anyone can check with a calculator.
+      odds 2.50 / 3.40 / 3.00  ->  0.400 + 0.294 + 0.333 = 1.027 (2.7% margin)
+                               ->  0.389 / 0.286 / 0.324
+
+* **with a power**: raise the three numbers to the same power, the one that
+  makes them add up to 1. A power above 1 shrinks small numbers more than
+  large ones, so long shots lose more than favourites. That is how
+  bookmakers really load their margin, and on 34,426 matches of five leagues
+  this method scored better (``docs/review.md``).
+
+The benchmark, :class:`BookmakerModel`, uses the power: a benchmark should be
+as strong as it can be.
 
 **Which odds.** The match table holds several sets (see ``docs/data.md``):
 ``avg`` (average of many bookmakers, a few days before the match, available
@@ -72,21 +78,52 @@ def odds_columns(source: str) -> list[str]:
     return [f"odds_{source}_{outcome}" for outcome in ("home", "draw", "away")]
 
 
-def implied_probabilities(odds: pd.DataFrame) -> np.ndarray:
+MARGIN_METHODS: tuple[str, ...] = ("proportional", "power")
+"""The ways of removing the margin (see the module's description)."""
+
+
+def implied_probabilities(odds: pd.DataFrame, margin: str = "proportional") -> np.ndarray:
     """Turn rows of three decimal odds into probabilities, removing the margin.
 
     Args:
-        odds: A table with three columns of decimal odds: home, draw, away.
+        odds: A table with one column of decimal odds per outcome: home, draw
+            and away, or over and under.
+        margin: How to remove the margin, one of :data:`MARGIN_METHODS`.
 
     Returns:
         An array with one row per match and three probabilities adding up to
         1. Rows with a missing price, or a price of 1 or less (which would mean
         a bet that cannot lose), are left empty (NaN).
+
+    Raises:
+        ValueError: If there is no such way of removing the margin.
     """
+    if margin not in MARGIN_METHODS:
+        raise ValueError(f"Unknown margin {margin!r}; available: {', '.join(MARGIN_METHODS)}")
     values = odds.to_numpy(dtype=float)
     usable = (values > 1.0).all(axis=1)  # NaN > 1 is False, so missing prices fail too
     inverse = 1.0 / np.where(usable[:, None], values, np.nan)
-    return inverse / inverse.sum(axis=1, keepdims=True)
+    if margin == "power":
+        inverse = inverse ** _powers(inverse)[:, None]
+    # After the power the sum is 1 but for rounding.
+    probabilities: np.ndarray = inverse / inverse.sum(axis=1, keepdims=True)
+    return probabilities
+
+
+def _powers(inverse: np.ndarray) -> np.ndarray:
+    """For each match, the power that makes its inverse odds add up to 1.
+
+    The sum falls steadily as the power grows, along a convex curve, so
+    Newton's method finds the only solution in a few steps.
+    """
+    power = np.ones(len(inverse))
+    for _ in range(50):
+        raised = inverse ** power[:, None]
+        move = (raised.sum(axis=1) - 1.0) / (raised * np.log(inverse)).sum(axis=1)
+        power = power - move
+        if np.nanmax(np.abs(move), initial=0.0) < 1e-12:
+            break
+    return power
 
 
 def margin(odds: pd.DataFrame) -> pd.Series:
@@ -124,10 +161,13 @@ class BookmakerModel(Model):
     Args:
         source: Which set of odds to use (one of :data:`ODDS_SOURCES`);
             ``"avg"`` by default.
+        margin: How to remove the margin (one of :data:`MARGIN_METHODS`);
+            with a power by default, the better method.
     """
 
-    def __init__(self, source: str = "avg") -> None:
+    def __init__(self, source: str = "avg", margin: str = "power") -> None:
         self.columns = odds_columns(source)
+        self.margin = margin
         self.name = f"bookmakers ({source})"
 
     def fit(self, train: pd.DataFrame) -> None:
@@ -135,4 +175,4 @@ class BookmakerModel(Model):
 
     def predict(self, test: pd.DataFrame) -> pd.DataFrame:
         """Return the probabilities implied by the odds; empty rows where odds are missing."""
-        return make_forecast(test.index, implied_probabilities(test[self.columns]))
+        return make_forecast(test.index, implied_probabilities(test[self.columns], self.margin))

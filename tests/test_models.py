@@ -65,12 +65,12 @@ def test_the_bookmakers_model_removes_the_margin_with_a_power() -> None:
     """The benchmark uses the better method; the other stays available."""
     matches = synthetic_league(seasons=2)
     odds = matches[["odds_avg_home", "odds_avg_draw", "odds_avg_away"]]
-    for model, margin in (
+    for model, method in (
         (BookmakerModel(), "power"),
         (BookmakerModel(margin="proportional"), "proportional"),
     ):
         assert model.predict(matches).to_numpy() == pytest.approx(
-            implied_probabilities(odds, margin=margin)
+            implied_probabilities(odds, margin=method)
         )
 
 

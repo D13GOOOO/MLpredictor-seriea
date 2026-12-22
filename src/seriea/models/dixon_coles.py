@@ -53,6 +53,12 @@ class DixonColesModel(PoissonModel):
     name = "dixon-coles"
     extra_columns = (RHO_COLUMN,)
 
+    rho_half_life_days: float | None = None
+    """How fast matches fade when estimating ``rho``; ``None``, as for the strengths.
+
+    A variant whose strengths forget quickly sets it: ``rho`` rests on the few
+    matches that end in a low score, and needs a longer memory."""
+
     def __init__(
         self,
         window_days: int = 5840,
@@ -74,6 +80,9 @@ class DixonColesModel(PoissonModel):
         weights: np.ndarray | None,
     ) -> tuple[float, ...]:
         """The most likely ``rho`` for the window's scores, given this week's strengths."""
+        if self.rho_half_life_days and self.half_life_days and weights is not None:
+            # 0.5 ** (age / a) raised to a / b is 0.5 ** (age / b).
+            weights = weights ** (self.half_life_days / self.rho_half_life_days)
         home, away = strengths.expected_goals(
             window["home_team"].tolist(),
             window["away_team"].tolist(),

@@ -56,12 +56,11 @@ of the previous season, so it uses no match of the new one.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
 
 from seriea.evaluation.backtest import Model
 from seriea.forecasts import make_forecast
@@ -71,6 +70,12 @@ from seriea.recency import check_half_life, check_weights, decay_weights
 GOAL_COLUMNS: list[str] = ["home_goals_expected", "away_goals_expected"]
 """The columns that :meth:`PoissonModel.add_features` adds to the match table:
 the goals each side was expected to score, as known before kick-off."""
+
+_SETTLED = 1e-12
+"""The search for the strengths stops when the log-likelihood has no more than this to gain."""
+
+_MAX_STEPS = 100
+"""Far more steps than the search ever needs (three to ten)."""
 
 
 @dataclass(frozen=True)
@@ -247,14 +252,18 @@ def fit_poisson(
     prior_defence = np.array([prior.get(name, (0.0, 0.0))[1] for name in names])
     count = len(names)
 
-    def objective(parameters: np.ndarray) -> tuple[float, np.ndarray]:
+    def evaluate(
+        parameters: np.ndarray,
+    ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
         """Minus the log-likelihood plus the ridge penalty, and its gradient.
 
         The parameters are, in order: the intercept, the home advantage, the
         attack of every team, the defence of every team, then the own and
         the opponent effect of every covariate. Terms of the log-likelihood
         that do not depend on them (the log k! of the Poisson formula) are
-        left out, since they do not move the optimum.
+        left out, since they do not move the optimum. The last two values
+        returned are the weighted expected goals of each match, home and
+        away, which the curvature is made of.
         """
         intercept, home_advantage = parameters[0], parameters[1]
         attack = parameters[2 : 2 + count]
@@ -300,18 +309,63 @@ def fit_poisson(
                 away_x.T @ home_residual + home_x.T @ away_residual + ridge * opponent,
             ]
         )
-        return float(value), gradient
+        return float(value), gradient, weights * home_mean, weights * away_mean
 
-    result = minimize(
-        objective,
+    # The two covariate effects as columns: what multiplies each of them in a
+    # home side's expected goals, and in an away side's.
+    home_extra, away_extra = np.hstack([home_x, away_x]), np.hstack([away_x, home_x])
+
+    def curvature(home_mean: np.ndarray, away_mean: np.ndarray) -> np.ndarray:
+        """The second derivatives of :func:`evaluate`, from its weighted expected goals.
+
+        Each match adds its expected goals to the cells of the parameters it
+        involves. np.bincount adds them up without a loop: for the pairs of
+        an attack and a defence it numbers the cells of the table one by one.
+        """
+        size = 2 + 2 * count + 2 * width
+        matrix = np.zeros((size, size))
+        attacks, defences = slice(2, 2 + count), slice(2 + count, 2 + 2 * count)
+        extras = slice(2 + 2 * count, None)
+        scored = np.bincount(home_index, home_mean, count)
+        conceded = np.bincount(away_index, home_mean, count)
+        attack_total = scored + np.bincount(away_index, away_mean, count)
+        defence_total = conceded + np.bincount(home_index, away_mean, count)
+
+        matrix[0, 0] = home_mean.sum() + away_mean.sum()
+        matrix[0, 1] = matrix[1, 1] = home_mean.sum()
+        matrix[0, attacks], matrix[1, attacks] = attack_total, scored
+        matrix[0, defences], matrix[1, defences] = -defence_total, -conceded
+        matrix[attacks, attacks] = np.diag(attack_total + ridge)
+        matrix[defences, defences] = np.diag(defence_total + ridge)
+        matrix[attacks, defences] = -(
+            np.bincount(home_index * count + away_index, home_mean, count**2)
+            + np.bincount(away_index * count + home_index, away_mean, count**2)
+        ).reshape(count, count)
+        if width:
+            home_part, away_part = home_mean[:, None] * home_extra, away_mean[:, None] * away_extra
+            matrix[0, extras] = home_part.sum(axis=0) + away_part.sum(axis=0)
+            matrix[1, extras] = home_part.sum(axis=0)
+            for column in range(2 * width):
+                at = 2 + 2 * count + column
+                home_values, away_values = home_part[:, column], away_part[:, column]
+                matrix[attacks, at] = np.bincount(home_index, home_values, count) + np.bincount(
+                    away_index, away_values, count
+                )
+                matrix[defences, at] = -np.bincount(away_index, home_values, count) - np.bincount(
+                    home_index, away_values, count
+                )
+            matrix[extras, extras] = (
+                home_extra.T @ home_part + away_extra.T @ away_part + ridge * np.eye(2 * width)
+            )
+        # Only the upper triangle was filled in: the matrix is symmetric.
+        whole: np.ndarray = np.triu(matrix) + np.triu(matrix, 1).T
+        return whole
+
+    fitted = _newton(
+        evaluate,
+        curvature,
         _starting_point(start, names, home_goals, away_goals, prior_attack, prior_defence, width),
-        jac=True,
-        method="L-BFGS-B",
     )
-    if not np.isfinite(result.x).all():
-        raise RuntimeError(f"Poisson fit failed: {result.message}")
-
-    fitted = result.x
     effects = fitted[2 + 2 * count :]
     return TeamStrengths(
         attack=dict(zip(names, fitted[2 : 2 + count].tolist(), strict=True)),
@@ -321,6 +375,45 @@ def fit_poisson(
         own_effects=tuple(effects[:width].tolist()),
         opponent_effects=tuple(effects[width:].tolist()),
     )
+
+
+def _newton(
+    evaluate: Callable[[np.ndarray], tuple[float, np.ndarray, np.ndarray, np.ndarray]],
+    curvature: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    parameters: np.ndarray,
+) -> np.ndarray:
+    """Find the lowest point of a convex function with Newton's method.
+
+    Each step jumps to the bottom of the parabola that has the function's
+    slope and curvature at the current point. Near the solution every step
+    doubles the number of correct digits, so a few are enough and the answer
+    is exact, wherever the search begins. Far from it a jump can overshoot:
+    it is then halved until the function goes down.
+
+    Raises:
+        RuntimeError: If the search does not settle.
+    """
+    value, gradient, home_mean, away_mean = evaluate(parameters)
+    for _ in range(_MAX_STEPS):
+        step: np.ndarray = np.linalg.solve(curvature(home_mean, away_mean), gradient)
+        # Half of slope times step is how much lower the parabola's bottom is:
+        # when that is nothing, this last step lands on the solution. (Looking
+        # at the size of the step instead would never end when no home side
+        # has scored yet: the best home advantage is then minus infinity, and
+        # every step towards it gains less.)
+        if float(gradient @ step) < _SETTLED:
+            solution: np.ndarray = parameters - step
+            return solution
+        # An expected number of goals never needs to change by more than a
+        # factor of e at once; a longer jump could overflow the exponential.
+        step = step / max(1.0, float(np.abs(step).max()))
+        candidate = evaluate(parameters - step)
+        while candidate[0] > value + 1e-12 * abs(value):  # beyond rounding
+            step = step / 2.0
+            candidate = evaluate(parameters - step)
+        parameters = parameters - step
+        value, gradient, home_mean, away_mean = candidate
+    raise RuntimeError("Poisson fit failed: the search for the strengths did not settle")
 
 
 def _starting_point(
@@ -456,8 +549,8 @@ class PoissonModel(Model):
     def _score_tables(self, test: pd.DataFrame) -> np.ndarray:
         """The probability of every score of each match, from its pre-match features.
 
-        This, :meth:`_week_extras` and :meth:`_strength_matches` are the
-        places where a variant of the model (such as
+        This, :meth:`_week_extras`, :meth:`_strength_matches` and
+        :meth:`_fit_strengths` are the places where a variant of the model (such as
         :class:`~seriea.models.dixon_coles.DixonColesModel`) differs; the
         weekly walk through the table is shared. In design pattern terms,
         this class is a *template method*.
@@ -475,6 +568,41 @@ class PoissonModel(Model):
         the real goals.
         """
         return window
+
+    def _fit_strengths(
+        self,
+        window: pd.DataFrame,
+        weights: np.ndarray | None,
+        week: pd.Timestamp,
+        teams: set[str],
+        prior: Mapping[str, tuple[float, float]],
+        latest: TeamStrengths | None,
+    ) -> TeamStrengths:
+        """Fit the strengths used for one week.
+
+        A variant can fit them in more than one step
+        (:class:`~seriea.models.two_speed.TwoSpeedModel`) or weigh the matches
+        differently (:class:`~seriea.models.past_odds.PastOddsModel`).
+
+        Args:
+            window: The matches to learn from, all before ``week``.
+            weights: How much each counts (``None``: all the same).
+            week: The first day of the week being forecast.
+            teams: The teams of the season.
+            prior: The prior strengths of the promoted teams.
+            latest: The strengths of the week before. Last week's are nearly
+                right: starting the search from them makes each weekly fit
+                several times faster.
+        """
+        return fit_poisson(
+            self._strength_matches(window),
+            teams=teams,
+            ridge=self.ridge,
+            prior=prior,
+            start=latest,
+            weights=weights,
+            covariates=self._covariate_values(window),
+        )
 
     def _week_extras(
         self,
@@ -554,16 +682,8 @@ class PoissonModel(Model):
                 if self.half_life_days is None
                 else decay_weights(window_matches["date"], pd.Timestamp(start), self.half_life_days)
             )
-            latest = fit_poisson(
-                self._strength_matches(window_matches),
-                teams=teams_by_season[season],
-                ridge=self.ridge,
-                prior=prior,
-                # Last week's strengths are nearly right: starting from them
-                # makes each weekly fit several times faster.
-                start=latest,
-                weights=weights,
-                covariates=self._covariate_values(window_matches),
+            latest = self._fit_strengths(
+                window_matches, weights, pd.Timestamp(start), teams_by_season[season], prior, latest
             )
             week = table.iloc[begin:end]
             home, away = latest.expected_goals(

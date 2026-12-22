@@ -50,17 +50,21 @@ def test_there_must_be_one_valid_share_per_source() -> None:
 
 
 def test_without_recent_form_only_the_long_run_level_is_left() -> None:
-    """A huge pull towards the slow strengths leaves exactly the slow model."""
+    """A huge pull towards the slow strengths leaves exactly the slow model.
+
+    The two half-lives are the same here, because the scoring level and the
+    home advantage are not pulled towards anything: they follow the fast one.
+    """
     matches = _with_chances(synthetic_league(seasons=3))
     shares = (0.7, 0.7, 0.3)
 
-    stiff = TwoSpeedModel(ridge=1e6, slow_ridge=20.0, slow_half_life_days=1095.0)
+    stiff = TwoSpeedModel(ridge=1e6, half_life_days=1095.0).add_features(matches)
     slow = ExpectedGoalsModel(shares=shares, ridge=20.0, half_life_days=1095.0)
 
-    ours = stiff.add_features(matches)[GOAL_COLUMNS].to_numpy()
+    ours = stiff[GOAL_COLUMNS].to_numpy()
     theirs = slow.add_features(matches)[GOAL_COLUMNS].to_numpy()
     known = ~np.isnan(ours).any(axis=1)
-    assert ours[known] == pytest.approx(theirs[known], rel=0.02)
+    assert ours[known] == pytest.approx(theirs[known], rel=0.002)
 
 
 def test_recent_matches_move_a_team_away_from_its_long_run_level() -> None:
