@@ -146,3 +146,31 @@ shots.
 
 The *model + market* track (`docs/market.md`) still uses the Dixon–Coles
 model, with which its share was chosen.
+
+## The second search: every share, on the real xG
+
+Asked for by the project's owner after the results above: a share chosen on
+shots on target may be wrong for the real xG, so every share is now tried on
+the seasons that have it. This section was written before running it, but not
+in ignorance: the test results of one setting (share 0.2) are already known.
+
+**Choosing and judging on the same seasons, honestly.** The settings are
+chosen again before each season, using only the seasons before it:
+
+1. Every combination of share (0 to 1 in steps of 0.1), half-life (120, 180,
+   270, 365, 540, 730 days) and ridge (1, 3, 10) is backtested from 2015-16
+   onwards: 198 combinations.
+2. For each season from 2018-19, the combination with the best RPS over all
+   the seasons from 2015-16 to the one before is used. The first three
+   seasons with xG are only used to choose.
+3. The forecasts put together this way are compared, on the same matches,
+   with the settings in use (0.2, 270 days, 3). No season is ever forecast
+   with settings chosen on it.
+
+**The rule.** If the season-by-season choice beats the settings in use by at
+least one standard error, the combination with the best RPS over all these
+seasons becomes the default; otherwise nothing changes. Either way the score
+reported for the new choice is the season-by-season one: the best score of
+the whole table, picked with hindsight, is flattered and is shown only as a
+description. The matches from January 2027 stay sealed and will be the final
+judge.
