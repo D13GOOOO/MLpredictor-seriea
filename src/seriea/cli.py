@@ -51,7 +51,7 @@ from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
 from seriea.data.weather import load_weather, update_weather
 from seriea.evaluation import holdout
-from seriea.evaluation.backtest import BacktestError, walk_forward
+from seriea.evaluation.backtest import BacktestError, Model, Prepared, walk_forward
 from seriea.evaluation.metrics import calibration_table, paired_difference
 from seriea.evaluation.report import (
     common_matches,
@@ -242,8 +242,18 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         TwoSpeedModel(),
         PastOddsModel(),
     ]
-    models = [UniformModel(), FrequencyModel(), EloModel(), *goals_models, bookmakers]
-    forecasts = {model.name: walk_forward(matches, model, seasons) for model in models}
+    # The goals models' pre-match expected goals take most of the time and are
+    # needed twice, for the results and for the over/under: compute them once.
+    tables = {model.name: model.add_features(matches) for model in goals_models}
+    simple: list[Model] = [UniformModel(), FrequencyModel(), EloModel()]
+    forecasts = {
+        **{model.name: walk_forward(matches, model, seasons) for model in simple},
+        **{
+            model.name: walk_forward(tables[model.name], Prepared(model), seasons)
+            for model in goals_models
+        },
+        bookmakers.name: walk_forward(matches, bookmakers, seasons),
+    }
 
     common = common_matches(forecasts)
     print(
@@ -259,14 +269,10 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
         _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
 
-    # The goals models forecast goals too. Their pre-match expected goals are
-    # recomputed here (the backtest keeps only the result forecasts); they use
-    # no later match, exactly as in the backtest.
+    # The goals models forecast goals too, from the same expected goals.
     test = matches.loc[common]
     over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
-    over = {
-        model.name: over_forecast(model.add_features(matches).loc[common]) for model in goals_models
-    }
+    over = {name: over_forecast(table.loc[common]) for name, table in tables.items()}
     over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
     print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))

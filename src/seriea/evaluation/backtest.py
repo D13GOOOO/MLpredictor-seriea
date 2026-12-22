@@ -132,6 +132,26 @@ def recent_seasons(matches: pd.DataFrame, count: int | None) -> pd.DataFrame:
     return matches[matches["season"].isin(keep)]
 
 
+class Prepared(Model):
+    """A model run on a table that already holds its features: it does not add them again.
+
+    Fitting the weekly strengths is by far the slowest part of a backtest.
+    When the same features serve twice, compute them once with
+    ``model.add_features`` and pass the result to :func:`walk_forward` with
+    this wrapper.
+    """
+
+    def __init__(self, model: Model) -> None:
+        self.model = model
+        self.name = model.name
+
+    def fit(self, train: pd.DataFrame) -> None:
+        self.model.fit(train)
+
+    def predict(self, test: pd.DataFrame) -> pd.DataFrame:
+        return self.model.predict(test)
+
+
 def walk_forward(matches: pd.DataFrame, model: Model, seasons: Sequence[Season]) -> pd.DataFrame:
     """Backtest ``model`` on ``seasons``, training it only on what came before each one.
 
