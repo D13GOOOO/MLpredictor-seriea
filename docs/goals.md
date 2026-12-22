@@ -43,9 +43,10 @@ strength towards a *prior* value: 0 (an average team) for most teams, the
 strength of the relegated teams for promoted ones. In Bayesian terms this is
 the most probable value under a normal prior (a *MAP estimate*). The penalty
 makes the strengths well defined, keeps teams with few matches from extreme
-values, and gives newcomers a sensible start. The optimiser (L-BFGS) gets
-the exact gradient of the objective, which a test checks against a numerical
-one.
+values, and gives newcomers a sensible start. The search uses Newton's
+method, with the exact slope and curvature of the objective, and finds the
+only solution in a few steps; a test checks that every derivative is zero
+there.
 
 **Refitted every week.** Strengths change during a season, so the model
 refits them every Monday on the matches of the previous two years played

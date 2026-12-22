@@ -42,7 +42,9 @@ the Dixon–Coles model estimated it from earlier weeks. The Asian handicap
 was not used: it prices the goal difference again, which the result odds
 already pin down.
 
-The cost of the translation, against the market's own probabilities:
+The cost of the translation, against the market's own probabilities (on this
+page the margin is always removed in proportion; the benchmark of `seriea
+evaluate` has since moved to a better method, see [review.md](review.md)):
 
 | Seasons | Market's probabilities | Market's expected goals | Difference |
 |---|---|---|---|
