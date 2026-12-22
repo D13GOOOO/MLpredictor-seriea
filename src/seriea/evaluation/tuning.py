@@ -41,6 +41,13 @@ Three commands run the search, one grid each, all on the same engine
   (:data:`EXPECTED_GOALS_GRID`), which adds the share of the chances created.
   The tuning seasons have no xG, so there the chances are shots on target.
 
+**Seasons that must do both jobs.** The real xG only exists from 2015-16, in
+the test period, so a setting that depends on it cannot be chosen on the
+tuning seasons. ``seriea tune-xg-forward`` uses each season twice without
+cheating: the settings are chosen again before every season, looking only at
+the seasons before it (:func:`choose_season_by_season`), so no season is
+judged with settings chosen on it.
+
 The results are recorded in ``docs/ratings.md``, ``docs/goals.md`` and
 ``docs/xg.md``.
 """
@@ -148,6 +155,19 @@ The half-life and the ridge are searched again together with the share,
 because a steadier signal may deserve a shorter memory. The window stays at
 the Dixon-Coles default, which the decay has made irrelevant. The grid was
 fixed in ``docs/xg.md`` before the first search."""
+
+XG_FORWARD_GRID: Mapping[str, Sequence[float]] = {
+    "share": (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
+    "half_life_days": (120, 180, 270, 365, 540, 730),
+    "ridge": (1, 3, 10),
+}
+"""The values tried on the seasons with real xG: 11 x 6 x 3 = 198 combinations.
+
+Finer and wider than :data:`EXPECTED_GOALS_GRID`, and fixed in ``docs/xg.md``
+before the search."""
+
+XG_CHOICE_SEASONS = 3
+"""How many seasons with xG are only used to choose, before the first one judged."""
 
 GOALS_SETTINGS = frozenset({"window_days", "ridge", "half_life_days"})
 """The settings shared by the Poisson and Dixon-Coles models."""
@@ -259,17 +279,88 @@ def tune_expected_goals(
         ValueError: If the grid names a setting that does not exist.
     """
     _check_grid(grid, {*GOALS_SETTINGS, "share"}, "expected goals")
+    return grid_search(matches, seasons, grid, _build_expected_goals)
 
-    def build(chosen: Mapping[str, float]) -> Model:
-        defaults = ExpectedGoalsModel()
-        return ExpectedGoalsModel(
-            share=chosen.get("share", defaults.share),
-            window_days=int(chosen.get("window_days", defaults.window_days)),
-            ridge=chosen.get("ridge", defaults.ridge),
-            half_life_days=chosen.get("half_life_days", defaults.half_life_days),
-        )
 
-    return grid_search(matches, seasons, grid, build)
+def _build_expected_goals(chosen: Mapping[str, float]) -> Model:
+    """Create the expected goals model for one combination; what it omits keeps its default."""
+    defaults = ExpectedGoalsModel()
+    return ExpectedGoalsModel(
+        share=chosen.get("share", defaults.share),
+        window_days=int(chosen.get("window_days", defaults.window_days)),
+        ridge=chosen.get("ridge", defaults.ridge),
+        half_life_days=chosen.get("half_life_days", defaults.half_life_days),
+    )
+
+
+def expected_goals_scores(
+    matches: pd.DataFrame,
+    seasons: Sequence[Season],
+    grid: Mapping[str, Sequence[float]] = XG_FORWARD_GRID,
+) -> pd.DataFrame:
+    """The RPS of every match with every combination of settings in ``grid``.
+
+    :func:`tune_expected_goals` keeps only the averages; choosing season by
+    season needs the score of each match.
+
+    Returns:
+        One row per match of ``seasons`` and one column per combination,
+        labelled by the values of its settings.
+
+    Raises:
+        ValueError: If the grid names a setting that does not exist.
+    """
+    _check_grid(grid, {*GOALS_SETTINGS, "share"}, "expected goals")
+    names = list(grid)
+    scores = {}
+    for values in itertools.product(*grid.values()):
+        model = _build_expected_goals(dict(zip(names, values, strict=True)))
+        scores[values] = score_forecast(walk_forward(matches, model, seasons), matches["result"])[
+            "rps"
+        ]
+    table = pd.DataFrame(scores)
+    table.columns = pd.MultiIndex.from_tuples(list(scores), names=names)
+    return table
+
+
+def choose_season_by_season(
+    scores: pd.DataFrame, seasons: pd.Series, first: Season
+) -> tuple[pd.Series, pd.Series]:
+    """Choose the settings again before each season, looking only at the seasons before it.
+
+    This is how the settings would really have been chosen at the time. The
+    scores it returns are honest even though the same seasons are used both
+    to choose and to judge, because no season is judged with settings chosen
+    on it.
+
+    Args:
+        scores: One row per match and one column per combination of settings
+            (see :func:`expected_goals_scores`); lower is better.
+        seasons: The season of each match, as in the match table.
+        first: The first season to judge. The ones before it are only used to
+            choose.
+
+    Returns:
+        The combination chosen for each season, and the score of every match
+        from ``first`` onwards with the combination of its season.
+
+    Raises:
+        ValueError: If there are no scores before ``first``.
+    """
+    labels = seasons.loc[scores.index]
+    parsed = labels.map({label: Season.parse(label) for label in labels.unique()})
+    if not (parsed < first).any():
+        raise ValueError(f"No scores before {first} to choose the settings on")
+
+    chosen, parts = {}, []
+    for season in sorted(set(parsed[parsed >= first])):
+        # The best average over everything already played when the season begins.
+        best = scores[parsed < season].mean().idxmin()
+        chosen[str(season)] = best
+        parts.append(scores.loc[parsed == season, best])
+    # The combinations may be tuples, which pandas would unpack without dtype=object.
+    choices = pd.Series(list(chosen.values()), index=list(chosen), dtype=object)
+    return choices, pd.concat(parts).rename("rps")
 
 
 def _check_grid(grid: Mapping[str, Sequence[float]], known: set[str], model: str) -> None:
