@@ -78,3 +78,71 @@ add nothing useful, and their definition changes over the years.
    Dixon–Coles, Elo and the bookmakers. The same model on shots on target
    alone is shown beside it, to tell what the real xG adds. Neither result
    changes the settings.
+
+## The search
+
+`seriea tune-xg`, 72 combinations on the 3,800 matches of 2005-06 to
+2014-15, with shots on target as the chances. The best of each share:
+
+| Share | Half-life (days) | Ridge | RPS | Log loss |
+|---|---|---|---|---|
+| 0 (goals only) | 365 | 3 | 0.19809 | 0.99413 |
+| **0.2** | **270** | **3** | **0.19786** | **0.99336** |
+| 0.4 | 270 | 3 | 0.19796 | 0.99365 |
+| 0.6 | 270 | 1 | 0.19838 | 0.99494 |
+| 0.8 | 270 | 1 | 0.19927 | 0.99768 |
+| 1 (shots only) | 540 | 1 | 0.20047 | 1.00138 |
+
+- **The winner is inside the grid** on all three settings, so one search was
+  enough.
+- **A small share is best.** Shots on target alone are clearly worse than
+  goals alone. A likely reason is that they treat every shot alike, while
+  good sides also create better ones.
+- **The memory gets shorter**, as expected: 270 days instead of a year. With
+  goals alone, 270 days are slightly worse than 365.
+- **The rule keeps it, narrowly:** a gain over Dixon–Coles of
+  0.00024 ± 0.00020, or 1.2 standard errors. The winner of 72 attempts is
+  always somewhat flattered, so the test seasons matter here more than usual.
+
+## Results on the test seasons
+
+Evaluated once, after the settings were committed, on the 4,329 matches from
+2015-16 to 14 December 2026:
+
+| Model | Log loss | RPS | Brier |
+|---|---|---|---|
+| bookmakers (avg) | 0.9493 | **0.1885** | 0.5623 |
+| **expected-goals** | 0.9668 | 0.1937 | 0.5741 |
+| the same on shots on target only | 0.9671 | 0.1938 | 0.5742 |
+| dixon-coles | 0.9676 | 0.1940 | 0.5746 |
+| elo | 0.9683 | 0.1944 | 0.5753 |
+
+- **The best model so far, by a little.** Match by match it beats
+  Dixon–Coles by 0.00029 ± 0.00015 in RPS, about two standard errors: the
+  gain seen on the tuning seasons, confirmed on matches that played no part
+  in the choice. It is better in nine of the twelve seasons, level in two
+  and worse in one (2025-26, by 0.0006). In log loss the gain is
+  0.0008 ± 0.0005.
+- **Still not clearly better than Elo:** 0.0007 ± 0.0005, though better in
+  ten seasons of twelve.
+- **A small step towards the bookmakers.** The gap goes from 0.0055 to
+  0.0052, about 5% of it.
+- **The real xG adds nothing measurable to shots on target** at this share:
+  0.00007 ± 0.00011. With a weight of 0.2, a better measure of the chances
+  cannot change much.
+- **Over/under 2.5 goals improves too:** log loss 0.6877 against 0.6892 for
+  Dixon–Coles (0.0015 ± 0.0004), and 0.6789 for the bookmakers.
+- **Draws do not change:** 24.8% predicted, 25.3% observed. Strong away
+  sides are still underrated: away wins forecast at 40-70% happen 3 to 7
+  points more often.
+
+## What this does not say
+
+The share was chosen for shots on target. The real xG may well deserve more,
+but finding out means trying shares on the seasons that have xG, which are
+the test seasons, so the project does not do it. Phase 9 gives xG another
+chance in the open: as a column of the feature table, next to goals and
+shots.
+
+The *model + market* track (`docs/market.md`) still uses the Dixon–Coles
+model, with which its share was chosen.

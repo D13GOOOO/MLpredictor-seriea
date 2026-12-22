@@ -4,7 +4,8 @@ Models that forecast **goals**, not only results: how many each side is
 expected to score, and from there the probability of every score, of each
 result and of more than 2.5 goals. Phase 5 built the first of them, the
 Poisson model; Dixon–Coles (phase 6) and the season simulation (phase 13)
-will build on the same pieces.
+will build on the same pieces. The expected goals model (phase 8), which
+learns from the chances created too, has [a page of its own](xg.md).
 
 ## From expected goals to scores
 
@@ -213,7 +214,7 @@ Evaluated once, after the choice, on the 4,329 matches from 2015-16 onwards:
 | elo | 0.9683 | 0.1944 | 0.5753 |
 | poisson | 0.9735 | 0.1956 | 0.5782 |
 
-- **The best model so far, but level with Elo.** Match by match, Dixon–Coles
+- **The best model up to phase 6, but level with Elo.** Match by match, Dixon–Coles
   beats Elo by 0.0004 ± 0.0005 in RPS: less than one standard error, a tie.
   It does better in six of the twelve seasons, four of them among the last
   six.
