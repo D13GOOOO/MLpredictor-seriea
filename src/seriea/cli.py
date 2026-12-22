@@ -366,8 +366,8 @@ def cmd_tune_xg(args: argparse.Namespace) -> int:
     combination of share, half-life and ridge; then compare the current
     defaults, which are the winner of that search, with the Dixon-Coles
     model, and let the selection rule say whether to keep them. The tuning
-    seasons have no xG, so shots on target stand in for it. About fifteen
-    minutes.
+    seasons have no xG, so shots on target stand in for it. About half
+    an hour.
     """
     _run_tuning(
         args,

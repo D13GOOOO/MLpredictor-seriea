@@ -150,6 +150,12 @@ class ExpectedGoalsModel(DixonColesModel):
         sources: Where the chances come from, best first; every source by
             default.
 
+    The defaults, a share of 0.2, a half-life of 270 days and a ridge of 3,
+    won the search of ``seriea tune-xg`` on the tuning seasons 2005-06 to
+    2014-15, where the chances are shots on target (see ``docs/xg.md``). The
+    search preferred a shorter memory than the Dixon-Coles model's year: a
+    steadier signal needs fewer matches.
+
     Raises:
         ValueError: If the share is not between 0 and 1.
     """
@@ -158,10 +164,10 @@ class ExpectedGoalsModel(DixonColesModel):
 
     def __init__(
         self,
-        share: float = 0.5,
+        share: float = 0.2,
         window_days: int = 5840,
         ridge: float = 3.0,
-        half_life_days: float | None = 365.0,
+        half_life_days: float | None = 270.0,
         covariates: Sequence[str] = (),
         sources: Sequence[ChanceSource] = CHANCE_SOURCES,
     ) -> None:
