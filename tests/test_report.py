@@ -14,6 +14,8 @@ from seriea.evaluation.report import (
     scores_by_season,
 )
 from seriea.evaluation.tuning import (
+    choose_season_by_season,
+    expected_goals_scores,
     goals_defaults,
     rank_of_defaults,
     tune_elo,
@@ -147,6 +149,59 @@ def test_tune_expected_goals_also_tunes_the_share() -> None:
         tune_expected_goals(matches, [Season(2012)], {"k_factor": (20.0,)})
     with pytest.raises(ValueError, match="Unknown Poisson settings"):
         tune_poisson(matches, [Season(2012)], {"share": (0.5,)})  # no share in that model
+
+
+def test_settings_are_chosen_on_earlier_seasons_only() -> None:
+    """Each season uses the setting that was best before it, never the best on itself.
+
+    "a" is better in the first two seasons, "b" much better in the third.
+    Whoever looked at the third season would pick "b" for it; the honest
+    choice is still "a", and "b" only takes over in the fourth.
+    """
+    seasons = pd.Series(["2015-16", "2016-17", "2017-18", "2018-19"]).repeat(2)
+    seasons.index = pd.RangeIndex(8)
+    scores = pd.DataFrame(
+        {"a": [0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.5, 0.5], "b": [0.2] * 4 + [0.1] * 2 + [0.3] * 2}
+    )
+
+    chosen, rps = choose_season_by_season(scores, seasons, first=Season(2017))
+
+    assert chosen.to_dict() == {"2017-18": "a", "2018-19": "b"}
+    assert rps.to_dict() == {4: 0.9, 5: 0.9, 6: 0.3, 7: 0.3}
+
+
+def test_the_choice_does_not_look_ahead() -> None:
+    """Changing the scores of a season changes the choices after it, not its own or earlier ones."""
+    rng = np.random.default_rng(1)
+    labels = [f"20{year}-{year + 1}" for year in range(15, 21)]
+    seasons = pd.Series(np.repeat(labels, 10))
+    scores = pd.DataFrame(rng.random((60, 5)))
+    before, _ = choose_season_by_season(scores, seasons, first=Season(2017))
+    scores.loc[seasons == "2018-19", 0] = -100.0  # setting 0 becomes unbeatable there
+
+    after, _ = choose_season_by_season(scores, seasons, first=Season(2017))
+
+    assert after.loc[:"2018-19"].equals(before.loc[:"2018-19"])
+    assert (after.loc["2019-20":] == 0).all()
+
+
+def test_a_choice_needs_earlier_seasons() -> None:
+    """The first season scored has nothing before it to choose from."""
+    seasons = pd.Series(["2015-16", "2016-17"])
+    with pytest.raises(ValueError, match="No scores before 2015-16"):
+        choose_season_by_season(pd.DataFrame({"a": [0.1, 0.2]}), seasons, first=Season(2015))
+
+
+def test_expected_goals_scores_keep_every_match_and_setting() -> None:
+    """One column per combination, named by its settings, and one row per match."""
+    matches = synthetic_league(seasons=3)
+    grid = {"share": (0.0, 1.0), "half_life_days": (365.0,), "ridge": (1.0, 3.0)}
+
+    scores = expected_goals_scores(matches, [Season(2011), Season(2012)], grid)
+
+    assert scores.columns.names == ["share", "half_life_days", "ridge"]
+    assert scores.shape == (60, 4)
+    assert scores.notna().all().all()
 
 
 def test_over_under_forecasts_are_compared_on_common_matches() -> None:

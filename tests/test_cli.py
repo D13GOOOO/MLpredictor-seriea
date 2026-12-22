@@ -145,6 +145,26 @@ def test_tune_xg_ranks_the_shares_and_gives_a_verdict(
     assert "Verdict: " in output
 
 
+def test_tune_xg_forward_shows_the_choices_and_a_verdict(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-xg-forward`` chooses the settings before each season and judges the result."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=5))
+    defaults = ExpectedGoalsModel()
+    grid = {
+        "share": (defaults.share,),
+        "half_life_days": (defaults.half_life_days,),
+        "ridge": (1.0, defaults.ridge),
+    }
+    monkeypatch.setattr(cli, "XG_FORWARD_GRID", grid)
+
+    assert cli.main(["tune-xg-forward", "--from", "2011-12"]) == 0
+
+    output = capsys.readouterr().out
+    assert "2014-15" in output  # the only season with three before it to choose on
+    assert "Verdict: " in output
+
+
 def test_select_context_reports_every_group(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
