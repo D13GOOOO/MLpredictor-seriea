@@ -456,13 +456,25 @@ class PoissonModel(Model):
     def _score_tables(self, test: pd.DataFrame) -> np.ndarray:
         """The probability of every score of each match, from its pre-match features.
 
-        This and :meth:`_week_extras` are the two places where a variant of
-        the model (such as :class:`~seriea.models.dixon_coles.DixonColesModel`)
-        differs; the weekly walk through the table is shared. In design
-        pattern terms, this class is a *template method*.
+        This, :meth:`_week_extras` and :meth:`_strength_matches` are the
+        places where a variant of the model (such as
+        :class:`~seriea.models.dixon_coles.DixonColesModel`) differs; the
+        weekly walk through the table is shared. In design pattern terms,
+        this class is a *template method*.
         """
         means = test[GOAL_COLUMNS].to_numpy(dtype=float)
         return score_probabilities(means[:, 0], means[:, 1])
+
+    def _strength_matches(self, window: pd.DataFrame) -> pd.DataFrame:
+        """The window's matches as the strengths should see them: here, just as they are.
+
+        A variant can learn the strengths from something other than the goals
+        scored by returning a copy with other values in the goal columns
+        (:class:`~seriea.models.expected_goals.ExpectedGoalsModel` mixes in
+        the chances created). Everything else, such as ``rho``, still sees
+        the real goals.
+        """
+        return window
 
     def _week_extras(
         self,
@@ -543,7 +555,7 @@ class PoissonModel(Model):
                 else decay_weights(window_matches["date"], pd.Timestamp(start), self.half_life_days)
             )
             latest = fit_poisson(
-                window_matches,
+                self._strength_matches(window_matches),
                 teams=teams_by_season[season],
                 ridge=self.ridge,
                 prior=prior,
