@@ -38,6 +38,8 @@ seriea tune-poisson      # search the Poisson model's window and ridge (a few mi
 seriea tune-dixon-coles  # the same for Dixon–Coles, half-life included (about 20 minutes)
 seriea tune-xg           # how much to learn from the chances created, not only the goals
                          # (about half an hour)
+seriea tune-xg-forward   # the same on the real xG, choosing again before every season
+                         # (about two hours)
 seriea select-context    # which context features (rest, standings, travel, weather,
                          # cup fatigue) clearly help
 seriea tune-market       # does the model add anything to the bookmakers' odds?
@@ -581,7 +583,8 @@ club let go and signed, from Italian Wikipedia): no gain either.
 
 The expected goals model of phase 8 is the best so far. Its strengths learn
 from the chances created as well as from the goals: xG where it exists, shots
-on target elsewhere, with a share of 20%. The gain over Dixon–Coles is small
+on target elsewhere, with a share of 20% (a second search on the real xG hints
+at more, but not clearly enough to change it). The gain over Dixon–Coles is small
 but holds on the test seasons (−0.00029 ± 0.00015), and closes about 5% of the
 gap to the bookmakers. The details
 are in [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),

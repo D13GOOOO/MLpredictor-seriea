@@ -138,11 +138,9 @@ Evaluated once, after the settings were committed, on the 4,329 matches from
 
 ## What this does not say
 
-The share was chosen for shots on target. The real xG may well deserve more,
-but finding out means trying shares on the seasons that have xG, which are
-the test seasons, so the project does not do it. Phase 9 gives xG another
-chance in the open: as a column of the feature table, next to goals and
-shots.
+The share was chosen for shots on target, and the real xG may well deserve
+more. The second search, below, looks into it. Phase 9 gives xG another
+chance: as a column of the feature table, next to goals and shots.
 
 The *model + market* track (`docs/market.md`) still uses the Dixon–Coles
 model, with which its share was chosen.
@@ -174,3 +172,54 @@ reported for the new choice is the season-by-season one: the best score of
 the whole table, picked with hindsight, is flattered and is shown only as a
 description. The matches from January 2027 stay sealed and will be the final
 judge.
+
+### The verdict
+
+`seriea tune-xg-forward`, 3,190 matches from 2018-19 to 14 December 2026:
+
+| Model | RPS |
+|---|---|
+| settings chosen season by season on the real xG | 0.19487 |
+| settings in use (share 0.2, 270 days, ridge 3) | 0.19502 |
+| dixon-coles | 0.19535 |
+
+The gain is 0.00015 ± 0.00025, or 0.6 standard errors: **the rule does not
+select it, and the settings stay as they are.** The choices themselves were
+stable: 0.4, 270 days, ridge 1 for the first two seasons, then 0.5, 180 days,
+ridge 1 for the other seven.
+
+### Every share, with hindsight
+
+The best half-life and ridge for each share, on all 4,330 matches from
+2015-16. These numbers describe the past; being picked after the fact, they
+are flattered and do not measure how good a setting is.
+
+| Share | Half-life | Ridge | RPS | Gain over the settings in use |
+|---|---|---|---|---|
+| 0 | 365 | 3 | 0.19404 | −0.00029 ± 0.00015 |
+| 0.1 | 270 | 3 | 0.19387 | −0.00013 ± 0.00006 |
+| 0.2 | 270 | 1 | 0.19370 | +0.00004 ± 0.00009 |
+| 0.3 | 270 | 1 | 0.19359 | +0.00016 ± 0.00009 |
+| 0.4 | 270 | 1 | 0.19354 | +0.00021 ± 0.00013 |
+| 0.5 | 180 | 1 | 0.19352 | +0.00022 ± 0.00025 |
+| 0.6 | 180 | 1 | 0.19358 | +0.00016 ± 0.00030 |
+| 0.7 | 180 | 1 | 0.19373 | +0.00001 ± 0.00036 |
+| 0.8 | 180 | 1 | 0.19398 | −0.00023 ± 0.00043 |
+| 0.9 | 270 | 1 | 0.19431 | −0.00056 ± 0.00045 |
+| 1 | 270 | 1 | 0.19467 | −0.00092 ± 0.00052 |
+
+- **The real xG does seem to deserve more than shots on target**, about half
+  of the mix instead of a fifth. But the curve is nearly flat from 0.3 to
+  0.6: the most there was to gain, even with hindsight, is 0.0002, a
+  twenty-fifth of the gap to the bookmakers.
+- **Neither the goals nor the chances are enough alone.** Both ends of the
+  table are worse than the middle.
+- **The season that decided it is 2025-26**, where the larger share did worse
+  (0.2025 against 0.2012). In that season 250 of the 380 matches have no xG
+  and use shots on target, for which the first search found a small share
+  best.
+
+That last point suggests a different share for each source: larger for xG,
+smaller for shots on target. It is an idea born from looking at these
+results, so these seasons can no longer test it fairly; it is written here
+as a hypothesis, not tried.

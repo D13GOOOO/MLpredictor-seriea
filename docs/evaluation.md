@@ -188,7 +188,9 @@ against 23.6% for Poisson) without moving the RPS. Details in
 Fitting the strengths on 80% goals and 20% chances created makes the best
 model so far: 0.00029 ± 0.00015 of RPS better than Dixon–Coles, in nine seasons
 of twelve. The tuning seasons have no xG, so the share was chosen there with
-shots on target in its place. Details in [xg.md](xg.md).
+shots on target in its place. A second search on the real xG, choosing the
+settings again before every season on the seasons before it, did not clearly
+improve on them (0.00015 ± 0.00025). Details in [xg.md](xg.md).
 
 ### The sealed final check
 
