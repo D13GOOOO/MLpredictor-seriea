@@ -19,6 +19,7 @@ Examples::
     seriea tune-recency               # search how fast old matches should fade
     seriea tune-poisson               # search the Poisson model's window and ridge
     seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
+    seriea tune-xg                    # how much the strengths should learn from chances, not goals
     seriea select-context             # which context features clearly help, on past seasons
     seriea tune-market                # does the model add anything to the bookmakers' odds?
     seriea -v update                  # same as update, with detailed log messages
@@ -61,18 +62,22 @@ from seriea.evaluation.selection import (
     MARKET_WEIGHTS,
     compare_feature_groups,
     compare_market_weights,
+    gain_over,
 )
 from seriea.evaluation.tuning import (
     DEFAULT_GRID,
     DIXON_COLES_GRID,
+    EXPECTED_GOALS_GRID,
     POISSON_GRID,
     RECENCY_GRID,
     TEST_SEASONS_START,
     TUNING_SEASONS,
     elo_defaults,
+    expected_goals_defaults,
     goals_defaults,
     rank_of_defaults,
     tune_elo,
+    tune_expected_goals,
     tune_poisson,
 )
 from seriea.models.baselines import FrequencyModel, UniformModel
@@ -84,6 +89,7 @@ from seriea.models.bookmakers import (
 )
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
+from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.market import MARKET_SOURCES, MarketModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.ratings.elo import final_ratings
@@ -353,6 +359,35 @@ def cmd_tune_dixon_coles(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_tune_xg(args: argparse.Namespace) -> int:
+    """``seriea tune-xg``: how much the strengths should learn from the chances created.
+
+    Two steps, both fixed in advance in ``docs/xg.md``: rank every
+    combination of share, half-life and ridge; then compare the current
+    defaults, which are the winner of that search, with the Dixon-Coles
+    model, and let the selection rule say whether to keep them. The tuning
+    seasons have no xG, so shots on target stand in for it. About fifteen
+    minutes.
+    """
+    _run_tuning(
+        args,
+        lambda matches, seasons: tune_expected_goals(matches, seasons, EXPECTED_GOALS_GRID),
+        expected_goals_defaults(),
+        "expected goals",
+    )
+    seasons = Season.span(args.first, args.last)
+    result = gain_over(
+        holdout.seal(load_matches()), seasons, ExpectedGoalsModel(), DixonColesModel()
+    )
+    print(
+        f"\nThe defaults score {result.rps:.5f}, Dixon-Coles {result.reference_rps:.5f}: "
+        f"a gain of {result.gain:.5f} +/- {result.standard_error:.5f}."
+    )
+    verdict = "the chances help, keep them" if result.selected else "not enough to be kept"
+    print(f"Verdict: {verdict}.")
+    return 0
+
+
 def cmd_select_context(args: argparse.Namespace) -> int:
     """``seriea select-context``: which groups of context features clearly help.
 
@@ -471,6 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("tune-recency", "search how fast old matches should fade", cmd_tune_recency),
         ("tune-poisson", "search the Poisson model's window and ridge", cmd_tune_poisson),
         ("tune-dixon-coles", "search the Dixon-Coles model's settings", cmd_tune_dixon_coles),
+        ("tune-xg", "how much to learn from chances, not goals", cmd_tune_xg),
         ("select-context", "which context features clearly help", cmd_select_context),
         ("tune-market", "does the model add anything to the market", cmd_tune_market),
     )

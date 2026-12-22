@@ -36,9 +36,13 @@ Three commands run the search, one grid each, all on the same engine
   winner became the defaults of :class:`~seriea.models.poisson.PoissonModel`;
 * ``seriea tune-dixon-coles`` for the Dixon-Coles model
   (:data:`DIXON_COLES_GRID`), which shares the Poisson model's settings and
-  adds the half-life of the time-decay weights to the search.
+  adds the half-life of the time-decay weights to the search;
+* ``seriea tune-xg`` for the expected goals model
+  (:data:`EXPECTED_GOALS_GRID`), which adds the share of the chances created.
+  The tuning seasons have no xG, so there the chances are shots on target.
 
-The results are recorded in ``docs/ratings.md`` and ``docs/goals.md``.
+The results are recorded in ``docs/ratings.md``, ``docs/goals.md`` and
+``docs/xg.md``.
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ import pandas as pd
 from seriea.evaluation.backtest import Model, walk_forward
 from seriea.evaluation.metrics import score_forecast
 from seriea.models.elo import EloModel
+from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.poisson import PoissonModel
 from seriea.ratings.elo import EloSettings
 from seriea.seasons import Season
@@ -131,6 +136,18 @@ one before, as the tuning rule requires (the numbers are in
    decides how much the past counts.
 
 Infinity, no decay, stays in the grid for comparison."""
+
+EXPECTED_GOALS_GRID: Mapping[str, Sequence[float]] = {
+    "share": (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+    "half_life_days": (180, 270, 365, 540),
+    "ridge": (1, 3, 10),
+}
+"""The values tried for the expected goals model: 6 x 4 x 3 = 72 combinations.
+
+The half-life and the ridge are searched again together with the share,
+because a steadier signal may deserve a shorter memory. The window stays at
+the Dixon-Coles default, which the decay has made irrelevant. The grid was
+fixed in ``docs/xg.md`` before the first search."""
 
 GOALS_SETTINGS = frozenset({"window_days", "ridge", "half_life_days"})
 """The settings shared by the Poisson and Dixon-Coles models."""
@@ -227,6 +244,34 @@ def tune_poisson(
     return grid_search(matches, seasons, grid, build)
 
 
+def tune_expected_goals(
+    matches: pd.DataFrame,
+    seasons: Sequence[Season],
+    grid: Mapping[str, Sequence[float]] = EXPECTED_GOALS_GRID,
+) -> pd.DataFrame:
+    """Backtest the expected goals model with every combination of settings in ``grid``.
+
+    The same as :func:`tune_poisson`, with one more setting: the ``share`` of
+    the chances in the mix the strengths are fitted on (see
+    :class:`~seriea.models.expected_goals.ExpectedGoalsModel`).
+
+    Raises:
+        ValueError: If the grid names a setting that does not exist.
+    """
+    _check_grid(grid, {*GOALS_SETTINGS, "share"}, "expected goals")
+
+    def build(chosen: Mapping[str, float]) -> Model:
+        defaults = ExpectedGoalsModel()
+        return ExpectedGoalsModel(
+            share=chosen.get("share", defaults.share),
+            window_days=int(chosen.get("window_days", defaults.window_days)),
+            ridge=chosen.get("ridge", defaults.ridge),
+            half_life_days=chosen.get("half_life_days", defaults.half_life_days),
+        )
+
+    return grid_search(matches, seasons, grid, build)
+
+
 def _check_grid(grid: Mapping[str, Sequence[float]], known: set[str], model: str) -> None:
     """Refuse a grid that names settings the model does not have.
 
@@ -284,6 +329,11 @@ def goals_defaults(model: type[PoissonModel] = PoissonModel) -> dict[str, float 
         "ridge": defaults.ridge,
         "half_life_days": defaults.half_life_days,
     }
+
+
+def expected_goals_defaults() -> dict[str, float | None]:
+    """The value of every tunable setting in a default :class:`ExpectedGoalsModel`."""
+    return {**goals_defaults(ExpectedGoalsModel), "share": ExpectedGoalsModel().share}
 
 
 def elo_defaults() -> dict[str, float | None]:
