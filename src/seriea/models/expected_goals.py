@@ -112,14 +112,13 @@ def chances_in_goals(
     """
     count = len(matches)
     home, away = np.full(count, np.nan), np.full(count, np.nan)
+    best = best_source(matches, sources)
     goals = _column(matches, "home_goals") + _column(matches, "away_goals")
     season, labels = pd.factorize(matches["season"])
 
-    for source in sources:
+    for number, source in enumerate(sources):
         home_value, away_value = _column(matches, source.home), _column(matches, source.away)
-        # The matches this source is the best for: it knows both sides, and
-        # no better source does.
-        used = np.isnan(home) & np.isfinite(home_value) & np.isfinite(away_value)
+        used = best == number
         if not used.any():
             continue
         # np.bincount adds up the goals and the chances of each season.
@@ -129,6 +128,22 @@ def chances_in_goals(
         home[used] = home_value[used] * level[season[used]]
         away[used] = away_value[used] * level[season[used]]
     return home, away
+
+
+def best_source(
+    matches: pd.DataFrame, sources: Sequence[ChanceSource] = CHANCE_SOURCES
+) -> np.ndarray:
+    """Which source each match uses: the first that knows both of its sides.
+
+    Returns:
+        For each match, the position of its source in ``sources``; -1 if it
+        has none.
+    """
+    best = np.full(len(matches), -1)
+    for number, source in enumerate(sources):
+        known = np.isfinite(_column(matches, source.home) + _column(matches, source.away))
+        best[(best < 0) & known] = number
+    return best
 
 
 def _column(matches: pd.DataFrame, name: str) -> np.ndarray:
@@ -149,6 +164,8 @@ class ExpectedGoalsModel(DixonColesModel):
             :class:`~seriea.models.dixon_coles.DixonColesModel`.
         sources: Where the chances come from, best first; every source by
             default.
+        shares: One share per source, in the order of ``sources``, instead of
+            the single ``share``: a better measure may deserve more weight.
 
     The defaults, a share of 0.2, a half-life of 270 days and a ridge of 3,
     won the search of ``seriea tune-xg`` on the tuning seasons 2005-06 to
@@ -157,7 +174,8 @@ class ExpectedGoalsModel(DixonColesModel):
     steadier signal needs fewer matches.
 
     Raises:
-        ValueError: If the share is not between 0 and 1.
+        ValueError: If a share is not between 0 and 1, or there is not one per
+            source.
     """
 
     name = "expected-goals"
@@ -170,9 +188,14 @@ class ExpectedGoalsModel(DixonColesModel):
         half_life_days: float | None = 270.0,
         covariates: Sequence[str] = (),
         sources: Sequence[ChanceSource] = CHANCE_SOURCES,
+        shares: Sequence[float] | None = None,
     ) -> None:
-        if not 0.0 <= share <= 1.0:
-            raise ValueError(f"The share of the chances must be between 0 and 1, not {share}")
+        shares = [share] * len(sources) if shares is None else shares
+        if len(shares) != len(sources):
+            raise ValueError(f"Need one share per source: got {len(shares)} for {len(sources)}")
+        for value in shares:
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"The share of the chances must be between 0 and 1, not {value}")
         super().__init__(
             window_days=window_days,
             ridge=ridge,
@@ -180,19 +203,23 @@ class ExpectedGoalsModel(DixonColesModel):
             covariates=covariates,
         )
         self.share = share
+        self.shares = tuple(shares)
         self.sources = tuple(sources)
         if self.sources != CHANCE_SOURCES:
             self.name += f" ({', '.join(source.name for source in self.sources)})"
 
     def _strength_matches(self, window: pd.DataFrame) -> pd.DataFrame:
         """The window's matches, with the mix of goals and chances in the place of the goals."""
-        if self.share == 0.0:
+        if not any(self.shares):
             return window
+        # The share of each match's source. Matches without one (-1) take the
+        # last share here, which is harmless: they use their goals below.
+        share = np.array(self.shares)[best_source(window, self.sources)]
         mixed = {}
         chances = chances_in_goals(window, self.sources)
         for column, created in zip(("home_goals", "away_goals"), chances, strict=True):
             goals = _column(window, column)
-            mix = (1.0 - self.share) * goals + self.share * created
+            mix = (1.0 - share) * goals + share * created
             # Without chances the goals are all there is to learn from.
             mixed[column] = np.where(np.isnan(created), goals, mix)
         return window.assign(**mixed)

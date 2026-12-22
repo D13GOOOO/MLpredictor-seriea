@@ -100,10 +100,12 @@ flowchart TB
         POI["Poisson GLM<br/>attack · defence<br/>ridge prior · time decay<br/>weekly refits"]
         DC["Dixon–Coles<br/>low-score correction<br/>ρ by maximum likelihood"]
         XG["Expected goals<br/>strengths fitted on goals<br/>and chances (xG, shots)"]
+        TS["Two-speed<br/>long-run strengths as the<br/>prior of recent ones"]
+        PO["Past-odds<br/>strengths from the odds<br/>of earlier matches"]
         ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 10"]
         ENS["Ensemble and<br/>recalibration<br/>phase 11"]
         BASE ~~~ BOOK ~~~ OL ~~~ POI ~~~ DC
-        XG ~~~ ML ~~~ ENS
+        XG ~~~ TS ~~~ PO ~~~ ML ~~~ ENS
     end
 
     subgraph EVAL["⑤ Evaluation"]
@@ -148,7 +150,7 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,WF,SC,TUNE,CLI,K1 done
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,CLI,K1 done
     class FX,FT,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -204,13 +206,17 @@ interfaces nothing about how a model is fitted.
      likelihood*;
    - **Poisson GLM**: attack and defence strengths with a log link, a
      *ridge penalty* that acts as a Gaussian *prior* (a *MAP estimate*),
-     fitted with L-BFGS on an analytic gradient and refitted every week with
+     fitted with *Newton's method* and refitted every week with
      *warm starts*;
    - **Dixon–Coles**: dependence between low scores, with its ρ by maximum
      likelihood, and time decay;
    - **expected goals**: the same strengths fitted on a mix of goals and
      chances created (xG, or shots on target where there is none), a
      *quasi-likelihood* since the mix is not a whole number;
+   - **two-speed**: the same strengths at two time scales, the slow ones
+     serving as the prior of the fast ones (a *hierarchical* fit);
+   - **past-odds**: strengths fitted on the goals the bookmakers expected in
+     matches already played, never on the odds of the match being forecast;
    - planned: **regularised multinomial logistic regression** and
      **gradient-boosted trees** on a feature table, then **ensembles** and
      **recalibration** (Platt scaling, isotonic regression).
@@ -395,6 +401,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | 6. Dixon–Coles | The standard refinement of the Poisson model: correction for low scores (0-0, 1-0, 1-1), which should fix its shortage of draws, and the time-decay weights of phase 4 applied to the attack and defence strengths, tuned on the tuning seasons | ✅ Done |
 | 7. Information expansion | Every source of information that can be found and lawfully used, in five sub-phases (below); nothing passed the selection rule | ✅ Done |
 | 8. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on shots on target where xG is missing ([docs/xg.md](docs/xg.md)) | ✅ Done |
+| Model review | Every score recomputed independently, new ideas tried on four other leagues, two new models and a fairer benchmark ([docs/review.md](docs/review.md)) | ✅ Done |
 | 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | Planned |
 | 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
 | 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
@@ -522,6 +529,8 @@ src/seriea/
     ├── poisson.py        the Poisson goals model: attack and defence strengths
     ├── dixon_coles.py    Poisson plus the correction for low scores
     ├── expected_goals.py Dixon–Coles with strengths fitted on goals and chances
+    ├── two_speed.py      long-run strengths corrected by recent form
+    ├── past_odds.py      strengths learned from the odds of earlier matches
     └── market.py         the market's expected goals; the model + market track
 tests/                offline unit tests (+ opt-in network tests)
 docs/
@@ -530,6 +539,7 @@ docs/
 ├── goals.md          the goals models (Poisson, Dixon–Coles), settings and results
 ├── sources.md        every candidate data source: coverage, terms, cost, verdict
 ├── xg.md             the expected goals model: method, settings and results
+├── review.md         the model review: scores recomputed, two-speed and past-odds models
 ├── context.md        the context features, the selection rule and its verdicts
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
@@ -544,7 +554,9 @@ The scores are ranked probability scores, where lower is better:
 
 | Model | RPS |
 |---|---|
-| Bookmakers (average odds, margin removed) | **0.1885** |
+| Bookmakers (average odds, margin removed) | **0.1881** |
+| Past-odds model (learns from the odds of earlier matches) | 0.1897 |
+| Two-speed model (best on football data alone) | 0.1933 |
 | Expected goals model | 0.1937 |
 | Dixon–Coles goals model | 0.1940 |
 | Elo model | 0.1944 |
@@ -581,13 +593,26 @@ injuries) is worth only a seventh of the gap, so the market's edge is there
 days before. Phase 7.5 measured the summer transfer market (the goals each
 club let go and signed, from Italian Wikipedia): no gain either.
 
-The expected goals model of phase 8 is the best so far. Its strengths learn
+The expected goals model of phase 8 was the best up to then. Its strengths learn
 from the chances created as well as from the goals: xG where it exists, shots
 on target elsewhere, with a share of 20% (a second search on the real xG hints
 at more, but not clearly enough to change it). The gain over Dixon–Coles is small
 but holds on the test seasons (−0.00029 ± 0.00015), and closes about 5% of the
-gap to the bookmakers. The details
-are in [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
+gap to the bookmakers.
+
+After phase 8 a review recomputed every score with a second implementation
+and tried new ideas on 34,426 matches of other leagues and older seasons,
+before a single run on the test seasons. The **two-speed** model starts from
+each team's long-run level and corrects it with recent form: slightly better
+(−0.00043 ± 0.00032), though Serie A alone cannot prove it. The **past-odds**
+model learns the teams' strengths from the bookmakers' odds of matches
+already played, never from those of the match it forecasts: it closes about
+70% of the gap (−0.00355 ± 0.00050 against two-speed). It borrows the
+bookmakers' knowledge, so it is not a way of beating them, but it can
+forecast matches that have no odds yet. The review also made the benchmark
+itself stronger, from 0.1885 to 0.1881, with a better way of removing the
+margin. The details
+are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
 [docs/xg.md](docs/xg.md), [docs/context.md](docs/context.md),
 [docs/cups.md](docs/cups.md), [docs/market.md](docs/market.md) and [docs/squads.md](docs/squads.md).
 

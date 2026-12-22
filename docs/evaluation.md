@@ -73,7 +73,9 @@ standard error. A gap smaller than about two standard errors could be chance.
 | `poisson` | Each team's attack and defence strength, refitted every week on the previous two years with a ridge prior; goals as Poisson counts, so it forecasts scores too. | `models/poisson.py`, `models/scores.py` |
 | `dixon-coles` | The Poisson model with time-decay weights (half-life of one year) and the Dixon–Coles correction for low scores, its ρ re-estimated every week. | `models/dixon_coles.py`, `models/scores.py` |
 | `expected-goals` | The Dixon–Coles model with its strengths fitted on 80% goals and 20% chances created: xG, or shots on target where there is none (half-life of 270 days). | `models/expected_goals.py` |
-| `bookmakers` | The betting odds, with the bookmaker's margin removed by proportional normalisation. The benchmark to beat. | `models/bookmakers.py` |
+| `two-speed` | The expected goals model with two memories: long-run strengths (half-life of three years) as the starting point of the recent ones (six months). xG weighs 70% of the mix, shots on target 30%. | `models/two_speed.py` |
+| `past-odds` | The bookmakers' odds of matches **already played**, next to goals and chances. Never the odds of the match it forecasts, but its knowledge comes from the bookmakers: it is not a model of football data alone. | `models/past_odds.py` |
+| `bookmakers` | The betting odds, with the bookmaker's margin removed by a power (see [review.md](review.md)). The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
 
@@ -86,28 +88,38 @@ The 4,329 matches with average pre-match odds (all of them except one in
 
 | Model | Log loss | RPS | Brier | RPS gap from bookmakers |
 |---|---|---|---|---|
-| bookmakers (avg) | 0.9493 | **0.1885** | 0.5623 | — |
-| expected-goals | 0.9668 | 0.1937 | 0.5741 | +0.0052 ± 0.0007 |
-| dixon-coles | 0.9676 | 0.1940 | 0.5746 | +0.0055 ± 0.0007 |
-| elo | 0.9683 | 0.1944 | 0.5753 | +0.0059 ± 0.0008 |
-| poisson | 0.9735 | 0.1956 | 0.5782 | +0.0071 ± 0.0008 |
-| frequencies | 1.0774 | 0.2315 | 0.6523 | +0.0430 ± 0.0020 |
-| uniform | 1.0986 | 0.2357 | 0.6667 | +0.0471 ± 0.0021 |
+| bookmakers (avg) | 0.9479 | **0.1881** | 0.5615 | — |
+| past-odds | 0.9536 | 0.1897 | 0.5654 | +0.0016 ± 0.0005 |
+| two-speed | 0.9655 | 0.1933 | 0.5732 | +0.0052 ± 0.0006 |
+| expected-goals | 0.9668 | 0.1937 | 0.5741 | +0.0056 ± 0.0007 |
+| dixon-coles | 0.9676 | 0.1940 | 0.5746 | +0.0059 ± 0.0007 |
+| elo | 0.9683 | 0.1944 | 0.5753 | +0.0063 ± 0.0008 |
+| poisson | 0.9735 | 0.1956 | 0.5782 | +0.0075 ± 0.0008 |
+| frequencies | 1.0774 | 0.2315 | 0.6523 | +0.0434 ± 0.0021 |
+| uniform | 1.0986 | 0.2357 | 0.6667 | +0.0475 ± 0.0022 |
+
+Up to phase 8 the margin was removed in proportion, which made the
+bookmakers look slightly worse (0.1885). The pages of the single phases keep
+the numbers of their time.
 
 What this says:
 
 - **Elo captures most of what there is to know.** It closes about 86% of the
-  gap between the historical frequencies and the bookmakers (0.0430 → 0.0059
+  gap between the historical frequencies and the bookmakers (0.0434 → 0.0063
   in RPS).
-- **The bookmakers are still clearly better.** The remaining gap is more than
-  seven standard errors, so it is not luck. The bookmakers win in *every one*
-  of the twelve seasons (`seriea evaluate` shows the season-by-season table).
-  This is expected: they know about injuries, suspensions, rotation and
+- **The bookmakers are still clearly better than any model of football data
+  alone.** The gap of the best one, two-speed, is eight standard errors, so it
+  is not luck, and the bookmakers beat Elo in *every one* of the twelve
+  seasons (`seriea evaluate` shows the season-by-season table). This is
+  expected: they know about injuries, suspensions, rotation and
   transfers, while Elo only knows past results.
+- **Most of what they know about the teams can be learned from their past
+  odds.** Past-odds closes about 70% of the gap without seeing the price of
+  the match itself.
 - **Closing odds are only slightly better than pre-match ones.** On the 2,477
   matches that have all of them (2019-20 to mid 2025-26), Pinnacle's closing
-  odds score 0.1898, the average closing odds 0.1900, the average pre-match
-  odds 0.1905 and Elo 0.1959. Most of what the market knows is already in the
+  odds and the average closing odds both score 0.1897, the average pre-match
+  odds 0.1902 and Elo 0.1959. Most of what the market knows is already in the
   price days before the match.
 
 ### Calibration of the Elo model, and the vanishing home advantage
@@ -192,6 +204,15 @@ shots on target in its place. A second search on the real xG, choosing the
 settings again before every season on the seasons before it, did not clearly
 improve on them (0.00015 ± 0.00025). Details in [xg.md](xg.md).
 
+### The model review
+
+After phase 8 every score was recomputed with a second, independent
+implementation (they agree), and new ideas were tried on 34,426 matches of
+other leagues and of the tuning seasons. Two became models: **two-speed**
+(0.00043 ± 0.00032 better than expected-goals: small, and not certain on
+Serie A alone) and **past-odds** (0.00355 ± 0.00050 better than two-speed, in
+all twelve seasons). The whole story is in [review.md](review.md).
+
 ### The sealed final check
 
 Since phase 6, every evaluation and tuning command leaves out the matches
@@ -209,6 +230,9 @@ the test seasons. The seasons are split in two:
 - **2005-06 to 2014-15: tuning.** Settings are chosen here (`seriea tune-elo`,
   `seriea tune-recency`, `seriea tune-poisson`, `seriea tune-dixon-coles`,
   `seriea tune-xg`).
+- **Other leagues: development.** The settings of two-speed and past-odds were
+  chosen on the Premier League, La Liga, the Bundesliga and Ligue 1 together
+  with the tuning seasons ([review.md](review.md)).
 - **2015-16 onwards: testing.** The chosen settings are evaluated here, once.
 - **From January 2027: sealed.** Left out of everything until the final check.
 

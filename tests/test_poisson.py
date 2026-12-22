@@ -442,3 +442,33 @@ def test_covariates_must_line_up(covariates: tuple[np.ndarray, np.ndarray]) -> N
     """One finite value per match and per covariate, the same covariates for both sides."""
     with pytest.raises(ValueError, match="covariate"):
         fit_poisson(_simulated_matches(rounds=1, seed=14), covariates=covariates)
+
+
+def test_the_fit_is_exact_wherever_the_search_starts() -> None:
+    """Every derivative is zero at the fitted strengths, and the start changes nothing.
+
+    The most likely strengths are unique, so a search that stops at slightly
+    different places has stopped too early. The heavy weights imitate the
+    past-odds model, whose evidence counts hundreds of matches.
+    """
+    matches = synthetic_league(seasons=3, teams=8)
+    weights = 300.0 * 0.5 ** (np.arange(len(matches))[::-1] / 20.0) + 0.01
+    other = fit_poisson(synthetic_league(seasons=1, teams=8, seed=9), ridge=1.0)
+
+    fits = [fit_poisson(matches, ridge=1.0, weights=weights, start=s) for s in (None, other)]
+    for fit in fits:
+        home, away = fit.expected_goals(
+            matches["home_team"].tolist(), matches["away_team"].tolist()
+        )
+        home_gap = weights * (home - matches["home_goals"].to_numpy(dtype=float))
+        away_gap = weights * (away - matches["away_goals"].to_numpy(dtype=float))
+        assert home_gap.sum() == pytest.approx(0.0, abs=1e-6)
+        assert away_gap.sum() == pytest.approx(0.0, abs=1e-6)
+        for team, attack in fit.attack.items():
+            slope = (
+                home_gap[(matches["home_team"] == team).to_numpy()].sum()
+                + away_gap[(matches["away_team"] == team).to_numpy()].sum()
+                + attack
+            )
+            assert slope == pytest.approx(0.0, abs=1e-6)
+    assert list(fits[0].attack.values()) == pytest.approx(list(fits[1].attack.values()), abs=1e-9)

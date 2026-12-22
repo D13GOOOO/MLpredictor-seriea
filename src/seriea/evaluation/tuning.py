@@ -22,7 +22,7 @@ matches. So the seasons are split in two:
 * **test seasons** (2015-16 onwards), on which the chosen settings are then
   evaluated against the other models, and which played no part in the choice.
 
-Three commands run the search, one grid each, all on the same engine
+These commands run the search, one grid each, all on the same engine
 (:func:`grid_search`):
 
 * ``seriea tune-elo`` for the rating settings (:data:`DEFAULT_GRID`), whose

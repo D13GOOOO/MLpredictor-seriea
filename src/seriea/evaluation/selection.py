@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from seriea.evaluation.backtest import Model, walk_forward
+from seriea.evaluation.backtest import Model, Prepared, walk_forward
 from seriea.evaluation.metrics import paired_difference, score_forecast
 from seriea.evaluation.report import common_matches
 from seriea.models.dixon_coles import DixonColesModel
@@ -171,7 +171,7 @@ def compare_market_weights(
     shares = sorted({0.0, *weights})
     table = MarketModel(source=source).add_features(matches)
     forecasts = {
-        share: walk_forward(table, _Prepared(MarketModel(weight=share, source=source)), seasons)
+        share: walk_forward(table, Prepared(MarketModel(weight=share, source=source)), seasons)
         for share in shares
     }
     common = common_matches({str(share): forecast for share, forecast in forecasts.items()})
@@ -194,17 +194,3 @@ def compare_market_weights(
             }
         )
     return pd.DataFrame(rows).set_index("weight")
-
-
-class _Prepared(Model):
-    """A model run on a table that already holds its features: it does not add them again."""
-
-    def __init__(self, model: Model) -> None:
-        self.model = model
-        self.name = model.name
-
-    def fit(self, train: pd.DataFrame) -> None:
-        self.model.fit(train)
-
-    def predict(self, test: pd.DataFrame) -> pd.DataFrame:
-        return self.model.predict(test)

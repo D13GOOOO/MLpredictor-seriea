@@ -223,3 +223,7 @@ That last point suggests a different share for each source: larger for xG,
 smaller for shots on target. It is an idea born from looking at these
 results, so these seasons can no longer test it fairly; it is written here
 as a hypothesis, not tried.
+
+*Later:* the model review tried it on four other leagues, where it holds, and
+the two-speed model uses it: 0.7 for xG, 0.3 for shots on target
+([review.md](review.md)).
