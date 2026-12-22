@@ -12,6 +12,7 @@ from seriea import cli
 from seriea.context import travel
 from seriea.evaluation.tuning import RECENCY_GRID
 from seriea.models.dixon_coles import DixonColesModel
+from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league, synthetic_stadiums
 
@@ -118,6 +119,28 @@ def test_tune_dixon_coles_ranks_its_settings(
     assert "Dixon-Coles" in output
     assert "half_life_days" in output
     assert "The current defaults rank" in output
+
+
+def test_tune_xg_ranks_the_shares_and_gives_a_verdict(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-xg`` ranks the mixes, then judges the best against Dixon-Coles."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    defaults = ExpectedGoalsModel()
+    grid = {
+        "share": (0.0, defaults.share),
+        "half_life_days": (defaults.half_life_days or float("inf"),),
+        "ridge": (defaults.ridge,),
+    }
+    monkeypatch.setattr(cli, "EXPECTED_GOALS_GRID", grid)
+
+    assert cli.main(["tune-xg", "--from", "2012-13", "--to", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "share" in output
+    assert "The current defaults rank" in output
+    # Without chances in the league the mix is the goals themselves: no gain to keep.
+    assert "Verdict: " in output
 
 
 def test_select_context_reports_every_group(

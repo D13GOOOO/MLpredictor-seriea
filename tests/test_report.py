@@ -13,7 +13,13 @@ from seriea.evaluation.report import (
     compare_over_under,
     scores_by_season,
 )
-from seriea.evaluation.tuning import goals_defaults, rank_of_defaults, tune_elo, tune_poisson
+from seriea.evaluation.tuning import (
+    goals_defaults,
+    rank_of_defaults,
+    tune_elo,
+    tune_expected_goals,
+    tune_poisson,
+)
 from seriea.forecasts import make_forecast
 from seriea.models.baselines import UniformModel
 from seriea.models.bookmakers import BookmakerModel
@@ -119,6 +125,28 @@ def test_tune_poisson_ranks_every_combination() -> None:
     assert rank_of_defaults(table, {"window_days": 400, "ridge": 10.0}) is not None
     with pytest.raises(ValueError, match="Unknown Poisson settings"):
         tune_poisson(matches, [Season(2012)], {"k_factor": (20.0,)})  # an Elo setting
+
+
+def test_tune_expected_goals_also_tunes_the_share() -> None:
+    """The expected goals model adds the share of the chances to the goals models' settings.
+
+    The made-up league gets shots on target that simply repeat the goals, so
+    the search has chances to mix in.
+    """
+    matches = synthetic_league(seasons=3)
+    matches["home_shots_on_target"] = matches["home_goals"]
+    matches["away_shots_on_target"] = matches["away_goals"]
+    grid = {"share": (0.0, 0.5), "ridge": (1.0, 10.0)}
+
+    table = tune_expected_goals(matches, [Season(2012)], grid)
+
+    assert len(table) == 4
+    assert set(table.columns) == {"share", "ridge", "rps", "log_loss"}
+    assert table["rps"].nunique() == 4  # every setting reaches the model
+    with pytest.raises(ValueError, match="Unknown expected goals settings"):
+        tune_expected_goals(matches, [Season(2012)], {"k_factor": (20.0,)})
+    with pytest.raises(ValueError, match="Unknown Poisson settings"):
+        tune_poisson(matches, [Season(2012)], {"share": (0.5,)})  # no share in that model
 
 
 def test_over_under_forecasts_are_compared_on_common_matches() -> None:
