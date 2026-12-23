@@ -508,6 +508,8 @@ src/seriea/
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
 ├── forecasts.py      the shape of a forecast: home/draw/away probabilities
+├── record.py         the forecasts made, written down before the matches
+├── upcoming.py       the next round and its forecasts
 ├── recency.py        time-decay weights: recent matches count more
 ├── data/
 │   ├── http.py           the only way the project talks to the internet
@@ -521,6 +523,7 @@ src/seriea/
 │   ├── wikipedia.py      reading match boxes out of Wikipedia's articles
 │   ├── cups.py           the clubs' matches in the European cups and the Coppa Italia
 │   ├── squads.py         who each club let go and signed in the summer, and their goals
+│   ├── fixtures.py       the matches still to be played, and their odds
 │   ├── highlightly.py    the line-ups of the current season, with the user's own key
 │   ├── lineups.py        the table of line-ups and minutes
 │   └── summary.py        overviews for the CLI and notebooks

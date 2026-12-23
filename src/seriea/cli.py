@@ -118,6 +118,7 @@ from seriea.models.past_odds import PastOddsModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.models.two_speed import TwoSpeedModel
 from seriea.ratings.elo import final_ratings
+from seriea.record import RecordError, record_forecasts
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
 from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
@@ -136,6 +137,7 @@ _EXPECTED_ERRORS = (
     DownloadError,
     FileNotFoundError,
     MissingKeyError,
+    RecordError,
     SeasonOverError,
     UnknownTeamError,
 )
@@ -233,6 +235,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     It uses the data of the last ``seriea update``. With ``--squads`` it also
     asks Highlightly for the squads of the matches that start within two
     hours, which make the forecast clearly better (``docs/players.md``).
+    Every forecast is added to the record (:mod:`seriea.record`).
     It takes less than a minute: the model walks through the whole history,
     exactly as in the backtest.
     """
@@ -250,6 +253,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         lineups = None
     forecast = forecast_round(matches, coming, lineups, announced)
+    made_at = pd.Timestamp.now(tz="UTC")
 
     number = coming["round"].mode().iloc[0]
     print(f"Round {number}, Italian time. 1 = home win, X = draw, 2 = away win.\n")
@@ -273,6 +277,9 @@ def cmd_predict(args: argparse.Namespace) -> int:
             "the forecast\ndoes not know their results. Run `seriea update` again."
         )
     print(f"\n{CREDIT}. Odds: football-data.co.uk.")
+    # Last, so that the forecasts are shown even if they cannot be recorded.
+    recorded = record_forecasts(forecast, made_at)
+    print(f"{recorded} forecasts recorded in data/forecasts.csv, before kick-off.")
     return 0
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from seriea.record import RECORD_COLUMNS, load_record, record_forecasts, record_path
+from seriea.record import RECORD_COLUMNS, RecordError, load_record, record_forecasts, record_path
 
 MORNING = pd.Timestamp("2027-01-02 09:00", tz="UTC")
 
@@ -82,9 +82,22 @@ def test_an_unreadable_record_is_not_overwritten(tmp_path: Path) -> None:
     path = record_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("something,else\n1,2\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="columns"):
+    with pytest.raises(RecordError, match="columns"):
         record_forecasts(_forecast(["2027-01-02 14:00"]), MORNING, data_dir=tmp_path)
     assert path.read_text(encoding="utf-8") == "something,else\n1,2\n"
+
+
+def test_a_record_open_in_another_program_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows a file open in Excel cannot be replaced: say so, and lose nothing."""
+
+    def locked(path: Path, content: bytes) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr("seriea.record.write_bytes_atomic", locked)
+    with pytest.raises(RecordError, match="NOT recorded"):
+        record_forecasts(_forecast(["2027-01-02 14:00"]), MORNING, data_dir=tmp_path)
 
 
 def test_no_record_yet_is_an_empty_one(tmp_path: Path) -> None:
