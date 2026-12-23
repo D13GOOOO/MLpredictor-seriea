@@ -114,9 +114,17 @@ Checked on 23 December 2026:
   substitutions. Its [terms](https://highlightly.net/terms) allow storing the
   data and using it in one's own applications; they forbid passing the data
   on and using it for any betting operation. The data would therefore stay
-  out of the repository. **Still to be checked with a key:** that Serie A
-  2026-27 is covered on the free plan, that past matches can be read, and
-  that a substitution names the player who goes off.
+  out of the repository. *Tested with a free key the same day:* it lists all
+  160 matches of Serie A 2026-27 played so far, and the 150 scores we already
+  have are the same. In ten matches spread over the season every side has its
+  eleven starters and a bench of 8 to 15, and 97 substitutions of 98 name two
+  players of the line-up. In an event, `player` is the one who goes off and
+  `substituted` the one who comes on, the opposite of what the names suggest.
+  Older seasons are incomplete (2019-20 has 124 matches, the one tried
+  without line-ups), so the past still comes from the research dataset.
+  Fixtures are listed up to round 33. A match costs two requests: ten rounds,
+  what the value needs, take two days of the free quota, then twenty requests
+  a week.
 - **API-Football**, free plan: past seasons only, according to a
   [third-party page](https://sportdex.net/providers/api-sports/) (its own
   pages refused automated requests). Not usable for the current season.
