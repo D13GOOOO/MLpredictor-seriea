@@ -469,6 +469,12 @@ class PoissonModel(Model):
             learned every week with the strengths (see :func:`fit_poisson`),
             and the model's name lists them.
 
+    Attributes:
+        weekly_strengths: After :meth:`add_features`, the strengths fitted for
+            each week, by its Monday, with the values of
+            :attr:`extra_columns`. The season simulation starts from the
+            latest.
+
     The defaults, a two-year window and a ridge of 10, won the search of
     ``seriea tune-poisson`` on the tuning seasons 2005-06 to 2014-15 (see
     ``docs/goals.md``).
@@ -499,6 +505,7 @@ class PoissonModel(Model):
         self.ridge = ridge
         self.half_life_days = half_life_days
         self.covariates = tuple(covariates)
+        self.weekly_strengths: dict[pd.Timestamp, tuple[TeamStrengths, tuple[float, ...]]] = {}
         if self.covariates:
             self.name = " + ".join([type(self).name, *self.covariates])
 
@@ -648,6 +655,7 @@ class PoissonModel(Model):
 
         window = np.timedelta64(self.window_days, "D")
         expected = np.full((len(table), 2 + len(self.extra_columns)), np.nan)
+        self.weekly_strengths = {}
         latest: TeamStrengths | None = None
         prior: dict[str, tuple[float, float]] = {}
         current_season = None
@@ -692,7 +700,9 @@ class PoissonModel(Model):
                 *(self._covariate_values(week) or (None, None)),
             )
             expected[begin:end, :2] = np.column_stack([home, away])
-            expected[begin:end, 2:] = self._week_extras(latest, window_matches, weights)
+            extras = self._week_extras(latest, window_matches, weights)
+            expected[begin:end, 2:] = extras
+            self.weekly_strengths[pd.Timestamp(start)] = (latest, extras)
 
         columns = [*GOAL_COLUMNS, *self.extra_columns]
         return pd.DataFrame(expected, index=table.index, columns=columns)

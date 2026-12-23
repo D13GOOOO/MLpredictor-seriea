@@ -25,6 +25,9 @@ Examples::
     seriea tune-market                # does the model add anything to the bookmakers' odds?
     seriea predict                    # forecast the next round
     seriea predict --squads           # the same an hour before kick-off, with the announced squads
+    seriea simulate                   # the title, top four and relegation odds
+    seriea evaluate-simulation        # were past simulations right?
+    seriea tune-drift                 # how much strengths change during a season
     seriea import-lineups FOLDER      # past line-ups, from a dataset you downloaded (research)
     seriea -v update                  # same as update, with detailed log messages
 
@@ -120,6 +123,14 @@ from seriea.models.two_speed import TwoSpeedModel
 from seriea.ratings.elo import final_ratings
 from seriea.record import RecordError, record_forecasts
 from seriea.seasons import Season
+from seriea.simulation.backtest import (
+    BACKTEST_SIMULATIONS,
+    backtest_simulation,
+    event_calibration,
+    simulation_report,
+    tune_drift,
+)
+from seriea.simulation.season import SIMULATIONS, WEEKLY_DRIFT, simulate_rest
 from seriea.teams import UnknownTeamError
 from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
 
@@ -160,6 +171,13 @@ def _season(text: str) -> Season:
         return Season.parse(text)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _positive(text: str) -> int:
+    """Read a whole number above zero from the command line."""
+    if not text.isdecimal() or int(text) == 0:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number above zero")
+    return int(text)
 
 
 def cmd_update(args: argparse.Namespace) -> int:
@@ -270,12 +288,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
             "\nmissing: share of the recent minutes of each side played by those not in the\n"
             "squad, read in the squads announced for the match or, before that, in the last ones."
         )
-    late = unknown_results(matches, fixtures)
-    if len(late):
-        print(
-            f"\nNOTE: {len(late)} matches already played are not in the match table yet, and "
-            "the forecast\ndoes not know their results. Run `seriea update` again."
-        )
+    _print_unknown_results(matches, fixtures)
     print(f"\n{CREDIT}. Odds: football-data.co.uk.")
     # Last, so that the forecasts are shown even if they cannot be recorded.
     recorded = record_forecasts(forecast, made_at)
@@ -316,6 +329,106 @@ def _forecast_table(forecast: pd.DataFrame) -> pd.DataFrame:
             "squads": forecast["squads"],
         }
     return pd.DataFrame(table)
+
+
+def cmd_simulate(args: argparse.Namespace) -> int:
+    """``seriea simulate``: how the season may end, from thousands of simulated ones.
+
+    It uses the data of the last ``seriea update`` and takes about a minute
+    (see :mod:`seriea.simulation.season`).
+    """
+    matches, fixtures = load_matches(), load_fixtures()
+    odds = simulate_rest(matches, fixtures, pd.Timestamp.now(tz="UTC"), args.simulations)
+    summary = odds.summary()
+    left = len(fixtures) - int(summary["played"].sum()) // 2
+    print(
+        f"{fixtures['season'].iloc[0]}: {left} matches still to be played, "
+        f"{args.simulations} simulated seasons.\n"
+    )
+    print(_season_table(summary).to_string())
+    print(
+        "\nfinal points: the average, and the range that holds 80% of the simulated seasons.\n"
+        "The chances are about places in the table, as decided on the pitch."
+    )
+    _print_unknown_results(matches, fixtures)
+    print(f"\n{CREDIT}. Odds: football-data.co.uk.")
+    return 0
+
+
+def _season_table(summary: pd.DataFrame) -> pd.DataFrame:
+    """The simulated season as people read it: "<1%" is not "never"."""
+
+    def percent(value: float) -> str:
+        if value in (0.0, 1.0):
+            return "-" if value == 0.0 else "100%"
+        return "<1%" if value < 0.01 else ">99%" if value > 0.99 else f"{value:.0%}"
+
+    points = summary["expected_points"].round().astype(int).astype(str)
+    around = summary["low"].astype(int).astype(str) + "-" + summary["high"].astype(int).astype(str)
+    return pd.DataFrame(
+        {
+            "played": summary["played"],
+            "points": summary["points"],
+            "final points": points + " (" + around + ")",
+            "title": summary["title"].map(percent),
+            "top 4": summary["top_4"].map(percent),
+            "top 6": summary["top_6"].map(percent),
+            "relegation": summary["relegation"].map(percent),
+        }
+    ).rename_axis(None)
+
+
+def _finished_seasons(args: argparse.Namespace, matches: pd.DataFrame) -> list[str]:
+    """The seasons asked for that are over: only those can be judged."""
+    sizes = matches.groupby("season").agg(size=("date", "size"), teams=("home_team", "nunique"))
+    complete = set(sizes.index[sizes["size"] == sizes["teams"] * (sizes["teams"] - 1)])
+    asked = Season.span(args.first, args.last or _latest_season(matches))
+    seasons = [str(season) for season in asked if str(season) in complete]
+    if not seasons:
+        raise BacktestError("None of the seasons asked for is over")
+    return seasons
+
+
+def cmd_evaluate_simulation(args: argparse.Namespace) -> int:
+    """``seriea evaluate-simulation``: judge the simulations of past seasons.
+
+    Every season is simulated from six moments, each time knowing only the
+    matches played before (see :mod:`seriea.simulation.backtest`).
+    """
+    matches = _load_unsealed_matches()
+    seasons = _finished_seasons(args, matches)
+    found = backtest_simulation(matches, seasons, simulations=args.simulations)
+    print(
+        f"{seasons[0]} to {seasons[-1]}, simulated from six moments of each season.\n"
+        "crps: average error on the final points, in points. inside_80: how often the final\n"
+        "points fell in the 80% range. The others are log losses. Lower is better, but for\n"
+        "inside_80, which should be 0.80.\n"
+    )
+    _print_table(simulation_report(found))
+    print("\nThe error on the final points, by share of the season already played:\n")
+    _print_table(found.pivot_table(index="share", columns="model", values="crps"), 2)
+    print("\nTitle, top four and relegation: predicted against observed frequency:\n")
+    _print_table(event_calibration(found), 3)
+    return 0
+
+
+def cmd_tune_drift(args: argparse.Namespace) -> int:
+    """``seriea tune-drift``: how much strengths change during a season."""
+    matches = _load_unsealed_matches()
+    seasons = _finished_seasons(args, matches)
+    _print_table(tune_drift(matches, seasons, simulations=args.simulations))
+    print(f"\nThe simulation uses {WEEKLY_DRIFT} (docs/simulation.md).")
+    return 0
+
+
+def _print_unknown_results(matches: pd.DataFrame, fixtures: pd.DataFrame) -> None:
+    """Warn if matches already played are missing from the match table."""
+    late = unknown_results(matches, fixtures)
+    if len(late):
+        print(
+            f"\nNOTE: {len(late)} matches already played are not in the match table yet, and "
+            "the forecast\ndoes not know their results. Run `seriea update` again."
+        )
 
 
 def cmd_info(args: argparse.Namespace) -> int:
@@ -747,6 +860,53 @@ def build_parser() -> argparse.ArgumentParser:
         help="use the squads just announced (an hour before kick-off; needs HIGHLIGHTLY_KEY)",
     )
     predict.set_defaults(handler=cmd_predict)
+
+    simulate = commands.add_parser("simulate", help="simulate the rest of the season")
+    simulate.add_argument(
+        "--simulations",
+        type=_positive,
+        default=SIMULATIONS,
+        help=f"how many seasons to simulate (default: {SIMULATIONS})",
+    )
+    simulate.set_defaults(handler=cmd_simulate)
+
+    for name, help_text, handler, first, last in (
+        (
+            "evaluate-simulation",
+            "were past simulations right?",
+            cmd_evaluate_simulation,
+            TEST_SEASONS_START,
+            None,
+        ),
+        (
+            "tune-drift",
+            "search how much strengths change during a season",
+            cmd_tune_drift,
+            *TUNING_SEASONS,
+        ),
+    ):
+        judge = commands.add_parser(name, help=help_text)
+        judge.add_argument(
+            "--from",
+            dest="first",
+            type=_season,
+            default=first,
+            help=f"first season to simulate (default: {first})",
+        )
+        judge.add_argument(
+            "--to",
+            dest="last",
+            type=_season,
+            default=last,
+            help=f"last season to simulate (default: {last or 'the latest one over'})",
+        )
+        judge.add_argument(
+            "--simulations",
+            type=_positive,
+            default=BACKTEST_SIMULATIONS,
+            help=f"simulated seasons for each moment (default: {BACKTEST_SIMULATIONS})",
+        )
+        judge.set_defaults(handler=handler)
 
     info = commands.add_parser("info", help="summarize the match table")
     info.set_defaults(handler=cmd_info)

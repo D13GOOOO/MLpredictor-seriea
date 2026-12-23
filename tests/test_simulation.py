@@ -78,7 +78,7 @@ def test_the_expected_points_are_the_exact_ones() -> None:
     calendar = _calendar()
     odds = simulate(_nothing_played(), calendar, STRENGTHS, -0.05, START, 20_000, drift=0.0)
 
-    means = STRENGTHS.expected_goals(calendar["home_team"], calendar["away_team"])
+    means = STRENGTHS.expected_goals(calendar["home_team"].tolist(), calendar["away_team"].tolist())
     results = result_probabilities(
         dixon_coles_correction(score_probabilities(*means), *means, -0.05)
     )
@@ -119,7 +119,7 @@ def test_the_model_keeps_the_strengths_of_every_week() -> None:
     model = PastOddsModel()
     table = model.add_features(league)
     last = table.iloc[-1]
-    week = last["date"] - pd.Timedelta(days=last["date"].dayofweek)
+    week = last["date"] - pd.Timedelta(days=last["date"].day_of_week)
     strengths, extras = model.weekly_strengths[week]
     home, away = strengths.expected_goals([last["home_team"]], [last["away_team"]])
     assert [home[0], away[0]] == [last[column] for column in GOAL_COLUMNS]
@@ -173,5 +173,6 @@ def test_the_report_compares_with_the_table_alone() -> None:
     found = backtest_simulation(league, seasons, checkpoints=(0.0, 0.5), simulations=200)
     report = simulation_report(found)
     assert list(report.index) == ["past-odds", "points only"]
-    assert report.loc["past-odds", "crps"] < report.loc["points only", "crps"]
+    ours, points_only = report["crps"].tolist()
+    assert ours < points_only
     assert {"inside_80", "title", "top_4", "relegation"} <= set(report.columns)
