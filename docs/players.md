@@ -1,0 +1,67 @@
+# Player information: is there anything the odds miss?
+
+The model review ([review.md](review.md)) and the mix with the odds
+([market.md](market.md)) say the same thing: nothing our models read in past
+results is missing from the bookmakers' prices. Beating them takes
+information of another kind. This page measures what information on **who
+plays** is worth, before looking for a source that could supply it every week.
+
+## The data, for research only
+
+[transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets),
+as its maintainer published it under CC0: line-ups and benches from 2013-14,
+minutes from 2012-13, dated market values. It stopped in July 2026, so no
+model of this project can depend on it (`docs/sources.md`, decision 6); it can
+tell whether such information would help. Nothing was collected from
+Transfermarkt's site.
+
+## What was tried
+
+On the development leagues (Premier League, La Liga, Bundesliga, Ligue 1, and
+Serie A's tuning seasons), 19,235 matches from 2013-14 with odds. Every value
+is a difference between the home and the away side, added to a forecast by a
+logistic tilt whose size is learned from earlier seasons.
+
+**Known days before the match:** the squad's market value; a new coach (fewer
+than 5 matches); the regulars missing from the squad of the previous league
+match; the suspended; the minutes played in the last 4 and 15 days; a
+previous line-up weaker than usual.
+
+**Known an hour before:** the market value of the starting eleven against the
+usual one; how many regulars start; the regulars missing from the squad; a
+second-choice goalkeeper.
+
+| Gain in RPS over | Past-odds model | Early odds | Closing odds |
+|---|---|---|---|
+| all that is known days before | 0.00011 ± 0.00013 | 0.00000 ± 0.00011 | −0.00004 ± 0.00011 |
+| the line-ups | 0.00086 ± 0.00015 | 0.00033 ± 0.00009 | 0.00007 ± 0.00006 |
+
+The line-ups are worth a lot to our model, something against the early odds,
+which cannot know them, and nothing certain against the closing odds, which
+do.
+
+One value known days before stood out: the **regulars missing from the
+previous match**. Its weight is 3.5 standard errors from zero against the
+early odds and 3.1 against the closing ones, with the same sign in all five
+leagues and in all three periods tried. But it was the best of eleven values
+against three benchmarks, so some of that is luck.
+
+## The confirmation, fixed in advance
+
+Written before any match of these leagues was downloaded or looked at.
+
+- **Matches:** the Netherlands, Portugal, Belgium, Turkey, Scotland and
+  Greece, first division, 2013-14 to 2025-26: leagues this project has never
+  used.
+- **The value.** For each side, over its last 10 league matches of the season
+  (at least 4): each player weighs his share of the minutes times his market
+  value on the eve of the match. The value is the share of that total held by
+  the players who were not in the squad, bench included, of the side's
+  **last** league match. Home side minus away side.
+- **The weight** is not learned again: −0.53 on the logarithm of the
+  probabilities (half up for the home win, half down for the away win), the
+  one found against the early odds of the development leagues.
+- **Confirmed** if, against the early odds with the margin removed by a power,
+  the frozen weight improves the RPS by at least one standard error **and** a
+  weight fitted on these leagues is negative by at least two.
+- If it is not confirmed, the idea is dropped.
