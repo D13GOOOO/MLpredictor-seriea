@@ -131,3 +131,33 @@ Checked on 23 December 2026:
 
 Before the value enters a model, its definition and weight are frozen again
 in the form the source allows, and tried once on Serie A's test seasons.
+
+## The test on Serie A, fixed in advance
+
+Written before the value was computed for any Serie A match from 2015-16.
+
+- **The value**, in the form the current season allows (minutes alone). For
+  each side, over its last 10 league matches of the season (at least 4): the
+  share of the minutes played by the players who were not in the squad, bench
+  included, of its last league match. Home side minus away side. Where it is
+  unknown, as in the first four rounds, the forecast stays as it is.
+- **The weights**, on the logarithm of the probabilities (half up for the
+  home win, half down for the away win), learned on the development leagues
+  for each forecast: past-odds −0.80, two-speed −1.04, closing odds −0.52.
+  For the early odds −0.47, learned on all eleven leagues.
+- **The matches:** Serie A 2015-16 to 2025-26, where the research dataset has
+  line-ups and the value is known; about 3,600.
+- **What it can say.** On that many matches the standard error is about
+  0.00017 for past-odds and 0.00023 for two-speed, against expected gains of
+  0.00016 and 0.00029. Even if the effect is real, the usual rule would pass
+  it only a little more than half of the time.
+
+The rule, for past-odds and for two-speed separately:
+
+| Gain in RPS on Serie A | Decision |
+|---|---|
+| at least one standard error | It enters the model |
+| between minus one and one | **Uncertain.** It stays out of the forecasts; the line-ups are collected from now on, and it is judged again with the sealed matches of 2027 |
+| minus one standard error or less | Dropped |
+
+The early and closing odds are reported but decide nothing.
