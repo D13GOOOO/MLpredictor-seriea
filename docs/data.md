@@ -129,14 +129,16 @@ Any failure stops `seriea update` with a list of the offending matches.
 
 ## Other tables
 
-`seriea update` also builds three tables beside the match table, used by the
-context features (`docs/context.md`, `docs/cups.md`, `docs/squads.md`):
+`seriea update` also builds four tables beside the match table, used by the
+context features (`docs/context.md`, `docs/cups.md`, `docs/squads.md`) and by
+the correction for the missing regulars (`docs/players.md`):
 
 | File | Read with | One row per | Source |
 |---|---|---|---|
 | `data/processed/weather.parquet` | `load_weather()` (`seriea.data.weather`) | match: the day's highest temperature, rain and strongest wind at the home stadium | Open-Meteo's archive |
 | `data/processed/cup_matches.parquet` | `load_cup_matches()` (`seriea.data.cups`) | match of a Serie A club in another competition since 1995-96: date, competition, teams (canonical names for Serie A clubs), goals (empty if not played yet) | Wikipedia |
 | `data/processed/squad_changes.parquet` | `load_squads()` (`seriea.data.squads`) | Serie A club and season since 2005-06: league goals of last season let go and signed in the summer, per match (empty when unknown), and the day the summer window closed | Italian Wikipedia |
+| `data/processed/lineups.parquet` | `load_lineups()` (`seriea.data.lineups`) | player of a squad in a match: minutes played, 0 for who stayed on the bench | Highlightly for the current season, with your own key; `seriea import-lineups` for the past |
 
 The cup table is checked before it is saved: every Serie A club of every
 finished season must appear in its Coppa Italia, apart from the known gaps
@@ -155,3 +157,6 @@ archived copies cannot change; `--refresh` searches the Archive again.
 Wikipedia's articles and lists of titles are kept in `data/raw/wikipedia/`,
 by the same rule as football-data.co.uk's files: forever once their season
 is over, for 6 hours while it is running.
+
+Highlightly's line-ups are kept in `data/raw/highlightly/`, one file per match
+played, and never asked for again: its free plan allows 100 requests a day.

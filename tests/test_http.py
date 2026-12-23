@@ -6,9 +6,11 @@ elsewhere, and that it enforces its limits. They run entirely against a fake
 session, so no real request is ever made.
 """
 
+from typing import Any
+
 import pytest
 
-from seriea.data.http import DownloadError, HttpClient, NotFoundError
+from seriea.data.http import DownloadError, HttpClient, NotFoundError, RateLimitError
 from tests.helpers import FakeResponse, FakeSession
 
 GOOD_URL = "https://football-data.co.uk/file.csv"
@@ -97,4 +99,34 @@ def test_enforces_size_limit() -> None:
     """A body even one byte larger than the limit is rejected."""
     client, _ = make_client({GOOD_URL: FakeResponse(200, b"x" * 101)}, max_bytes=100)
     with pytest.raises(DownloadError, match="exceeds"):
+        client.get_bytes(GOOD_URL)
+
+
+def test_headers_are_sent_but_never_to_another_host() -> None:
+    """A secret key goes only to the site it belongs to, even if that site redirects us."""
+
+    class Recorder(FakeSession):
+        def __init__(self, responses: dict[str, FakeResponse]) -> None:
+            super().__init__(responses)
+            self.headers: list[dict[str, str]] = []
+
+        def get(self, url: str, **kwargs: Any) -> FakeResponse:
+            self.headers.append(dict(kwargs.get("headers") or {}))
+            return super().get(url, **kwargs)
+
+    target = "https://www.football-data.co.uk/file.csv"
+    session = Recorder(
+        {GOOD_URL: FakeResponse(302, location=target), target: FakeResponse(200, b"ok")}
+    )
+    client = HttpClient(session=session, min_interval=0)  # type: ignore[arg-type]
+
+    client.get_bytes(GOOD_URL, headers={"x-key": "secret"})
+
+    assert session.headers == [{"x-key": "secret"}, {}]
+
+
+def test_too_many_requests_has_its_own_error() -> None:
+    """Callers with a daily quota must tell its end from a broken site."""
+    client, _ = make_client({GOOD_URL: FakeResponse(429)})
+    with pytest.raises(RateLimitError):
         client.get_bytes(GOOD_URL)

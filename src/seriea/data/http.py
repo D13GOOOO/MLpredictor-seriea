@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
@@ -47,6 +47,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset(
         "archive-api.open-meteo.com",  # Open-Meteo, the weather at each match
         "en.wikipedia.org",  # Wikipedia, the matches of the European cups and the Coppa Italia
         "it.wikipedia.org",  # Italian Wikipedia, for the oldest Coppa Italia seasons
+        "soccer.highlightly.net",  # Highlightly, the line-ups of the season in progress
     }
 )
 """The sites the client may contact unless told otherwise.
@@ -87,6 +88,14 @@ class NotFoundError(DownloadError):
     """
 
 
+class RateLimitError(DownloadError):
+    """Raised when the server answers 429 "too many requests".
+
+    For a service with a daily quota this means "come back tomorrow", which
+    the caller may want to treat as a pause and not as a failure.
+    """
+
+
 class Session(Protocol):
     """The one method of :class:`requests.Session` that the client uses.
 
@@ -104,7 +113,8 @@ def _retrying_session() -> requests.Session:
     The retry policy: at most 3 attempts more, only for safe ``GET`` requests,
     only for status codes that mean "try again later" (429 and the 5xx server
     errors). Waits grow exponentially (``backoff_factor``), and if the server
-    says how long to wait (the ``Retry-After`` header) we respect it.
+    says how long to wait (the ``Retry-After`` header) we respect it, up to a
+    minute: a service whose daily quota is over may ask for many hours.
     """
     retry = Retry(
         total=3,
@@ -112,6 +122,7 @@ def _retrying_session() -> requests.Session:
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=frozenset({"GET"}),
         respect_retry_after_header=True,
+        retry_after_max=60,
         raise_on_status=False,  # after the last attempt, hand us the response to inspect
     )
     session = requests.Session()
@@ -153,7 +164,7 @@ class HttpClient:
         # When we last contacted each host, to enforce ``min_interval``.
         self._last_request_at: dict[str, float] = {}
 
-    def get_bytes(self, url: str) -> bytes:
+    def get_bytes(self, url: str, headers: Mapping[str, str] | None = None) -> bytes:
         """Download ``url`` and return its content as bytes.
 
         The method checks the address, waits its turn, sends the request and
@@ -161,13 +172,21 @@ class HttpClient:
         procedure with the new address (so the new address is checked as well),
         up to :data:`MAX_REDIRECTS` times.
 
+        Args:
+            url: The address to download.
+            headers: Extra headers, such as the key of a service. They are
+                sent only to the host of ``url``: if it redirects elsewhere,
+                they stay behind, so a key never reaches another site.
+
         Raises:
             NotFoundError: The server answered 404.
+            RateLimitError: The server answered 429, even after waiting.
             DownloadError: Any other failure: an address that breaks the rules,
                 a network problem, an unexpected status code, too many
                 redirects or a response that is too large.
         """
         original_url = url
+        owner = (urlsplit(url).hostname or "").lower()
         for _ in range(MAX_REDIRECTS + 1):
             host = self._check_url(url)
             self._wait_turn(host)
@@ -177,7 +196,11 @@ class HttpClient:
                 # stream=True: the body is read in pieces, so we can stop as
                 # soon as it exceeds the size limit.
                 response = self._session.get(
-                    url, timeout=TIMEOUT_SECONDS, allow_redirects=False, stream=True
+                    url,
+                    timeout=TIMEOUT_SECONDS,
+                    allow_redirects=False,
+                    stream=True,
+                    headers=dict(headers or {}) if host == owner else {},
                 )
             except requests.RequestException as exc:
                 raise DownloadError(f"Request to {url} failed: {exc}") from exc
@@ -191,6 +214,8 @@ class HttpClient:
                     continue
                 if response.status_code == 404:
                     raise NotFoundError(f"Not found: {url}")
+                if response.status_code == 429:
+                    raise RateLimitError(f"Too many requests to {host}: {url}")
                 if response.status_code != 200:
                     raise DownloadError(f"HTTP {response.status_code} from {url}")
                 return self._read_limited(response, url)

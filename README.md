@@ -45,6 +45,11 @@ seriea select-context    # which context features (rest, standings, travel, weat
 seriea tune-market       # does the model add anything to the bookmakers' odds?
 ```
 
+The line-ups of the current season are optional. They need a free key of your
+own from [Highlightly](https://highlightly.net/football-api/), in the
+`HIGHLIGHTLY_KEY` environment variable; the free plan allows 100 requests a
+day, so the first times run `seriea update` on a few days in a row.
+
 From Python or a notebook:
 
 ```python
@@ -402,6 +407,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | 7. Information expansion | Every source of information that can be found and lawfully used, in five sub-phases (below); nothing passed the selection rule | ✅ Done |
 | 8. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on shots on target where xG is missing ([docs/xg.md](docs/xg.md)) | ✅ Done |
 | Model review | Every score recomputed independently, new ideas tried on four other leagues, two new models and a fairer benchmark ([docs/review.md](docs/review.md)) | ✅ Done |
+| Player information | What line-ups, absences and market values are worth, and a free source for the current season ([docs/players.md](docs/players.md)) | ✅ Done |
 | 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | Planned |
 | 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
 | 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
@@ -503,11 +509,14 @@ src/seriea/
 │   ├── wikipedia.py      reading match boxes out of Wikipedia's articles
 │   ├── cups.py           the clubs' matches in the European cups and the Coppa Italia
 │   ├── squads.py         who each club let go and signed in the summer, and their goals
+│   ├── highlightly.py    the line-ups of the current season, with the user's own key
+│   ├── lineups.py        the table of line-ups and minutes
 │   └── summary.py        overviews for the CLI and notebooks
 ├── context/          circumstances of a match, as covariates for the goals models
 │   ├── schedule.py       rest days
 │   ├── fixtures.py       rest across all competitions, days to the next cup match
 │   ├── squad.py          the goals each side lost and signed in the summer
+│   ├── absences.py       the regulars missing from each side's last squad
 │   ├── standings.py      what each side still has to play for
 │   ├── travel.py         stadium coordinates and the away side's travel
 │   └── weather.py        rain, heat and wind
@@ -531,6 +540,7 @@ src/seriea/
     ├── expected_goals.py Dixon–Coles with strengths fitted on goals and chances
     ├── two_speed.py      long-run strengths corrected by recent form
     ├── past_odds.py      strengths learned from the odds of earlier matches
+    ├── absences.py       corrects a forecast for the regulars missing last time
     └── market.py         the market's expected goals; the model + market track
 tests/                offline unit tests (+ opt-in network tests)
 docs/
@@ -540,6 +550,7 @@ docs/
 ├── sources.md        every candidate data source: coverage, terms, cost, verdict
 ├── xg.md             the expected goals model: method, settings and results
 ├── review.md         the model review: scores recomputed, two-speed and past-odds models
+├── players.md        who is missing: the first information that adds to the odds
 ├── context.md        the context features, the selection rule and its verdicts
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
@@ -555,7 +566,9 @@ The scores are ranked probability scores, where lower is better:
 | Model | RPS |
 |---|---|
 | Bookmakers (average odds, margin removed) | **0.1881** |
+| Past-odds model, corrected for the missing regulars | 0.1896 |
 | Past-odds model (learns from the odds of earlier matches) | 0.1897 |
+| Two-speed model, corrected for the missing regulars | 0.1930 |
 | Two-speed model (best on football data alone) | 0.1933 |
 | Expected goals model | 0.1937 |
 | Dixon–Coles goals model | 0.1940 |
@@ -611,7 +624,22 @@ already played, never from those of the match it forecasts: it closes about
 bookmakers' knowledge, so it is not a way of beating them, but it can
 forecast matches that have no odds yet. The review also made the benchmark
 itself stronger, from 0.1885 to 0.1881, with a better way of removing the
-margin. The details
+margin.
+
+The latest step looked for information the odds may miss. One was found: the
+share of its **regulars missing** from a side's last match. It adds a little
+even to the bookmakers' early odds (0.00012 ± 0.00007, on six leagues never
+used before), and corrects both of our best models.
+
+Read in the squads published **an hour before kick-off**, the same number is
+worth much more: past-odds goes from 0.1897 to 0.1887, and even the
+bookmakers' **closing** odds, which already know the line-ups, improve by
+0.0003 ± 0.0001. It was fixed in advance, confirmed on six other leagues and
+checked for leaks. It improves the bookmakers' forecast and does not replace
+it, and it is far smaller than their margin
+([docs/players.md](docs/players.md)).
+
+The details
 are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
 [docs/xg.md](docs/xg.md), [docs/context.md](docs/context.md),
 [docs/cups.md](docs/cups.md), [docs/market.md](docs/market.md) and [docs/squads.md](docs/squads.md).
@@ -638,6 +666,11 @@ are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md
   season, the league scorers and the summer transfers since 2004-05. Wikipedia's text is
   licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
   the project takes only facts from it.
+- [Highlightly](https://highlightly.net/): the line-ups of the current season,
+  with each user's own free key. Its terms do not allow passing the data on, so
+  none of it is in this repository.
+- [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets)
+  (CC0): past line-ups, for research only.
 
 The full survey of the sources considered, used or not, is in
 [docs/sources.md](docs/sources.md).
