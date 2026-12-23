@@ -29,6 +29,19 @@ def no_saved_lineups(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "load_lineups", missing)
 
 
+@pytest.fixture(autouse=True)
+def recorded(monkeypatch: pytest.MonkeyPatch) -> list[pd.DataFrame]:
+    """The forecasts the commands record, kept here: the real record must not see made-up ones."""
+    kept: list[pd.DataFrame] = []
+
+    def keep(forecast: pd.DataFrame, made_at: pd.Timestamp) -> int:
+        kept.append(forecast)
+        return len(forecast)
+
+    monkeypatch.setattr(cli, "record_forecasts", keep)
+    return kept
+
+
 def test_evaluate_prints_the_comparison(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -89,8 +102,10 @@ def _coming_matches(monkeypatch: pytest.MonkeyPatch, odds: bool = True) -> None:
     monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures.reset_index(drop=True))
 
 
-def test_predict_prints_the_next_round(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_predict_prints_and_records_the_next_round(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recorded: list[pd.DataFrame],
 ) -> None:
     """``seriea predict`` shows every match, our forecast, the bookmakers' and the credit."""
     _coming_matches(monkeypatch)
@@ -102,6 +117,8 @@ def test_predict_prints_the_next_round(
     assert "bookmakers" in output
     assert output.count("%") >= 12
     assert "Football-Data.org" in output  # its terms ask for the credit
+    assert [len(forecast) for forecast in recorded] == [2]
+    assert "2 forecasts recorded" in output
 
 
 def test_predict_says_what_is_not_known_yet(
