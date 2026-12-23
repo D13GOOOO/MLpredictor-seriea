@@ -250,3 +250,54 @@ confirmation leagues, or of Serie A from 2015-16.
   0.0003.
 - **The closing odds** already know the line-ups. We will say that this value
   adds to them only if both steps give a gain of at least one standard error.
+
+## What the two steps said
+
+Run once, with the weights fixed above:
+
+| Forecast | Six leagues: gain | fitted weight | Serie A: RPS before → after | gain | fitted weight |
+|---|---|---|---|---|---|
+| past-odds | 0.00067 ± 0.00016 | −1.41 ± 0.16 | 0.19005 → 0.18887 | **0.00118 ± 0.00031** | −2.02 ± 0.38 |
+| two-speed | not run | – | 0.19350 → 0.19203 | **0.00148 ± 0.00033** | −2.32 ± 0.38 |
+| early odds | 0.00043 ± 0.00011 | −1.14 ± 0.16 | 0.18847 → 0.18786 | **0.00061 ± 0.00020** | −1.50 ± 0.39 |
+| closing odds | 0.00014 ± 0.00006 | −0.67 ± 0.16 | 0.18743 → 0.18713 | **0.00030 ± 0.00012** | −1.13 ± 0.39 |
+
+About 18,000 matches in the six leagues, 3,734 in Serie A. **Everything
+passes**, past-odds and two-speed by four standard errors, and the value adds
+to the closing odds in both steps, by more than two. On Serie A the gains are
+larger than expected; the weights stay the ones fixed in advance.
+
+## Looking for a mistake
+
+A result against the closing odds deserves suspicion. After the test, these
+checks were made:
+
+- **Could the squads hold news from the match itself**, such as a bench
+  listing only those who came on? No: benches are complete (18 to 23
+  players, by the rules of each league and year), and practically nobody
+  played without being listed.
+- **Does another source agree?** For four matches of 2025-26 Highlightly lists
+  the same squads: seven sides of eight are identical, the other differs by
+  one player.
+- **Is it one season, or one kind of match?** On the other eleven leagues the
+  weight is negative in every period, at every stage of the season, and with
+  short benches as with long ones.
+- **Would any numbers do?** With the values shuffled within each league and
+  season, 200 times, the effect disappears.
+- **Is the average closing price just slow?** Pinnacle, often taken as the
+  sharpest bookmaker, gives the same answer: 0.00015 ± 0.00004 on 36,977
+  matches of all the leagues, Serie A included.
+
+## What it means, and what it does not
+
+The market knows the line-ups, and still seems to count the absences a little
+too little. It is the first time this project improves on the closing odds.
+
+- **It improves the bookmakers' forecast; it does not replace it.** Our own
+  best model, past-odds with today's squads, comes close to the early odds
+  (0.18887 against 0.18847 on the same matches) and stays behind the closing
+  ones (0.18743).
+- **It is not a way to win money.** The gain is far smaller than the margin
+  in the prices, and nothing here is betting advice.
+- **It exists only in the last hour.** For a forecast made days before, the
+  correction with the last squad remains.
