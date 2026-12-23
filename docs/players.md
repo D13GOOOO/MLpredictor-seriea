@@ -89,3 +89,37 @@ Three cautions:
   the gain in RPS is only one standard error.
 - **It needs data we do not have for the current season**: who was in the
   squad of the last match, and how much each player had played.
+
+## Can it be done without market values?
+
+Dated market values are the hardest part to find for the current season. So
+the same value was computed again with the minutes alone, every player
+counting the same (tried **after** the confirmation, so it is a lead, not a
+proof):
+
+| Weight against the early odds | Development leagues | Six new leagues | All |
+|---|---|---|---|
+| minutes × market value | −0.53 (t −3.5) | −0.49 (t −3.5) | −0.51 (t −5.0) |
+| minutes alone | −0.60 (t −3.0) | −0.36 (t −2.0) | −0.47 (t −3.5) |
+
+The minutes alone carry a good part of it, less surely. They need only the
+line-up, the bench and the substitutions of each match already played.
+
+## A source for the current season
+
+Checked on 23 December 2026:
+
+- **[Highlightly](https://highlightly.net/football-api/)**, free plan: 100
+  requests a day, line-ups with the bench, and match events with
+  substitutions. Its [terms](https://highlightly.net/terms) allow storing the
+  data and using it in one's own applications; they forbid passing the data
+  on and using it for any betting operation. The data would therefore stay
+  out of the repository. **Still to be checked with a key:** that Serie A
+  2026-27 is covered on the free plan, that past matches can be read, and
+  that a substitution names the player who goes off.
+- **API-Football**, free plan: past seasons only, according to a
+  [third-party page](https://sportdex.net/providers/api-sports/) (its own
+  pages refused automated requests). Not usable for the current season.
+
+Before the value enters a model, its definition and weight are frozen again
+in the form the source allows, and tried once on Serie A's test seasons.
