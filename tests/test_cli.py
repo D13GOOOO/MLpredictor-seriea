@@ -75,6 +75,57 @@ def test_evaluate_adds_the_missing_regulars_when_there_are_line_ups(
     assert "+ squads" not in output.split("An hour before kick-off")[0]
 
 
+def _coming_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three seasons of the made-up league, whose last two matches are still to be played."""
+    league = synthetic_league(seasons=3)
+    coming = league.iloc[-2:]
+    soon = pd.Timestamp.now(tz="UTC").floor("min") + pd.Timedelta(hours=1)
+    fixtures = coming[["season", "home_team", "away_team", *coming.filter(like="odds_")]].assign(
+        round=10, kickoff=soon, finished=False, confirmed=True
+    )
+    monkeypatch.setattr(cli, "load_matches", lambda: league.iloc[:-2])
+    monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures.reset_index(drop=True))
+
+
+def test_predict_prints_the_next_round(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea predict`` shows every match, our forecast, the bookmakers' and the credit."""
+    _coming_matches(monkeypatch)
+
+    assert cli.main(["predict"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Round 10" in output
+    assert "bookmakers" in output
+    assert output.count("%") >= 12
+    assert "Football-Data.org" in output  # its terms ask for the credit
+
+
+def test_predict_asks_for_the_squads_only_when_told(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``--squads`` spends requests of the daily quota, and needs a key."""
+    _coming_matches(monkeypatch)
+    monkeypatch.delenv("HIGHLIGHTLY_KEY", raising=False)
+    assert cli.main(["predict", "--squads"]) == 1
+    assert "HIGHLIGHTLY_KEY" in caplog.text
+
+
+def test_predict_without_fixtures_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The fixture list needs a free key: the message names it."""
+
+    def missing() -> pd.DataFrame:
+        raise FileNotFoundError("set FOOTBALL_DATA_ORG_KEY")
+
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=2))
+    monkeypatch.setattr(cli, "load_fixtures", missing)
+    assert cli.main(["predict"]) == 1
+    assert "FOOTBALL_DATA_ORG_KEY" in caplog.text
+
+
 def test_import_lineups_reports_what_it_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
