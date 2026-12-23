@@ -159,6 +159,49 @@ def test_predict_without_fixtures_says_what_to_do(
     assert "FOOTBALL_DATA_ORG_KEY" in caplog.text
 
 
+def test_simulate_prints_the_season(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea simulate`` shows every team's chances, and the credit for the fixtures."""
+    league = synthetic_league(seasons=3)
+    season = league[league["season"] == "2012-13"]
+    fixtures = season[["season", "home_team", "away_team"]].assign(
+        round=1, kickoff=season["date"].dt.tz_localize("UTC"), finished=False, confirmed=True
+    )
+    monkeypatch.setattr(cli, "load_matches", lambda: league.iloc[:-10])
+    monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures)
+
+    assert cli.main(["simulate", "--simulations", "200"]) == 0
+
+    output = capsys.readouterr().out
+    assert "10 matches still to be played, 200 simulated seasons" in output
+    for expected in ("title", "top 4", "relegation", "Team F", "Football-Data.org"):
+        assert expected in output
+
+
+def test_evaluate_simulation_prints_scores_and_calibration(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea evaluate-simulation`` says how past simulations would have done."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    arguments = ["evaluate-simulation", "--from", "2012-13", "--simulations", "100"]
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    for expected in ("past-odds", "points only", "crps", "inside_80", "observed"):
+        assert expected in output
+
+
+def test_tune_drift_ranks_the_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-drift`` tries every value on the seasons asked for."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    arguments = ["tune-drift", "--from", "2012-13", "--to", "2012-13", "--simulations", "50"]
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    assert "drift" in output and "inside_80" in output
+
+
 def test_import_lineups_reports_what_it_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
