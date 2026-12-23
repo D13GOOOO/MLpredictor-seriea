@@ -232,7 +232,7 @@ know the squads:
 | Model | RPS | With today's squads | Gain |
 |---|---|---|---|
 | bookmakers (avg), early | 0.1881 | 0.1876 | 0.0005 ± 0.0002 |
-| past-odds | 0.1897 | 0.1888 | 0.0010 ± 0.0003 |
+| past-odds | 0.1897 | 0.1887 | 0.0010 ± 0.0003 |
 | two-speed | 0.1933 | 0.1920 | 0.0013 ± 0.0003 |
 | bookmakers (avg_close), from 2019-20 | 0.1905 | 0.1902 | 0.0003 ± 0.0001 |
 

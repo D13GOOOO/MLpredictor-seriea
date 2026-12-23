@@ -632,7 +632,7 @@ even to the bookmakers' early odds (0.00012 ± 0.00007, on six leagues never
 used before), and corrects both of our best models.
 
 Read in the squads published **an hour before kick-off**, the same number is
-worth much more: past-odds goes from 0.1897 to 0.1888, and even the
+worth much more: past-odds goes from 0.1897 to 0.1887, and even the
 bookmakers' **closing** odds, which already know the line-ups, improve by
 0.0003 ± 0.0001. It was fixed in advance, confirmed on six other leagues and
 checked for leaks. It improves the bookmakers' forecast and does not replace

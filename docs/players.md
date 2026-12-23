@@ -262,7 +262,7 @@ Run once, with the weights fixed above:
 
 | Forecast | Six leagues: gain | fitted weight | Serie A: RPS before → after | gain | fitted weight |
 |---|---|---|---|---|---|
-| past-odds | 0.00067 ± 0.00016 | −1.41 ± 0.16 | 0.19005 → 0.18887 | **0.00118 ± 0.00031** | −2.02 ± 0.38 |
+| past-odds | 0.00067 ± 0.00016 | −1.41 ± 0.16 | 0.19005 → 0.18877 | **0.00118 ± 0.00031** | −2.02 ± 0.38 |
 | two-speed | not run | – | 0.19350 → 0.19203 | **0.00148 ± 0.00033** | −2.32 ± 0.38 |
 | early odds | 0.00043 ± 0.00011 | −1.14 ± 0.16 | 0.18847 → 0.18786 | **0.00061 ± 0.00020** | −1.50 ± 0.39 |
 | closing odds | 0.00014 ± 0.00006 | −0.67 ± 0.16 | 0.18743 → 0.18713 | **0.00030 ± 0.00012** | −1.13 ± 0.39 |
@@ -300,7 +300,7 @@ too little. It is the first time this project improves on the closing odds.
 
 - **It improves the bookmakers' forecast; it does not replace it.** Our own
   best model, past-odds with today's squads, comes close to the early odds
-  (0.18887 against 0.18847 on the same matches) and stays behind the closing
+  (0.18877 against 0.18847 on the same matches) and stays behind the closing
   ones (0.18743).
 - **It is not a way to win money.** The gain is far smaller than the margin
   in the prices, and nothing here is betting advice.
@@ -316,7 +316,7 @@ script that ran the test:
 | Forecast | Matches | RPS | With today's squads | Gain |
 |---|---|---|---|---|
 | early odds | 4,329 | 0.1881 | **0.1876** | 0.00053 ± 0.00018 |
-| past-odds | 4,329 | 0.1897 | **0.1888** | 0.00101 ± 0.00027 |
+| past-odds | 4,329 | 0.1897 | **0.1887** | 0.00101 ± 0.00027 |
 | two-speed | 4,329 | 0.1933 | **0.1920** | 0.00127 ± 0.00029 |
 | average closing odds (from 2019-20) | 2,810 | 0.1905 | **0.1902** | 0.00031 ± 0.00013 |
 
