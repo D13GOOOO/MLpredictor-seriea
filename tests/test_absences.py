@@ -135,7 +135,7 @@ def test_today_s_minutes_and_result_are_not_used() -> None:
     for cut in (18, 25):
         match = matches.iloc[cut]
         rewritten = matches.iloc[: cut + 1].copy()
-        rewritten.loc[match.name, ["home_goals", "away_goals"]] = [9, 0]
+        rewritten.loc[matches.index[cut], "home_goals"] = 9
         same = (lineups["home_team"] == match["home_team"]) & (
             lineups["away_team"] == match["away_team"]
         )

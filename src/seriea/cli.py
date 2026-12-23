@@ -97,7 +97,7 @@ from seriea.evaluation.tuning import (
     tune_expected_goals,
     tune_poisson,
 )
-from seriea.models.absences import ABSENCE_WEIGHTS, AbsencesModel
+from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.baselines import FrequencyModel, UniformModel
 from seriea.models.bookmakers import (
     ODDS_SOURCES,
@@ -295,7 +295,9 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         },
         bookmakers.name: walk_forward(matches, bookmakers, seasons),
     }
-    forecasts.update(_absence_forecasts(tables, goals_models, seasons))
+    lineups = _load_lineups()
+    if lineups is not None:
+        forecasts |= _corrected(goals_models, ABSENCE_WEIGHTS, tables, lineups, seasons, "last")
 
     common = common_matches(forecasts)
     print(
@@ -318,30 +320,59 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
     print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
+    if lineups is not None:
+        tables[bookmakers.name] = matches
+        models = [*goals_models, bookmakers]
+        with_squads = _corrected(models, SQUAD_WEIGHTS, tables, lineups, seasons, "today")
+        plain = {m.name: forecasts[m.name] for m in models if m.name in SQUAD_WEIGHTS}
+        print(
+            "\nAn hour before kick-off, with the squads just published (reported apart: "
+            "the early odds do not know them, --odds avg_close does):\n"
+        )
+        _print_table(
+            compare_models(
+                {**plain, bookmakers.name: forecasts[bookmakers.name], **with_squads},
+                matches,
+                reference=bookmakers.name,
+            )
+        )
     _evaluate_market_track(matches, seasons, args.odds)
     return 0
 
 
-def _absence_forecasts(
-    tables: Mapping[str, pd.DataFrame], models: Sequence[Model], seasons: Sequence[Season]
+def _load_lineups() -> pd.DataFrame | None:
+    """The table of line-ups, or ``None``, saying so, if it was never built."""
+    try:
+        return load_lineups()
+    except FileNotFoundError:
+        print("No line-ups: the corrections for the missing regulars are not evaluated.\n")
+        return None
+
+
+def _corrected(
+    models: Sequence[Model],
+    weights: Mapping[str, float],
+    tables: Mapping[str, pd.DataFrame],
+    lineups: pd.DataFrame,
+    seasons: Sequence[Season],
+    squad: str,
 ) -> dict[str, pd.DataFrame]:
-    """The best models corrected for the missing regulars, if there are line-ups.
+    """Forecasts of the models corrected for the missing regulars.
 
     Args:
+        models: The models to correct; those without a tested weight are left
+            out.
+        weights: The weights, by the model's name.
         tables: The match table with the features of each model, by its name.
-        models: The goals models; those without a tested weight are left out.
+        lineups: The table of line-ups.
         seasons: The seasons to forecast.
+        squad: ``"last"`` or ``"today"`` (:mod:`seriea.context.absences`).
     """
-    try:
-        lineups = load_lineups()
-    except FileNotFoundError:
-        print("No line-ups: the correction for the missing regulars is not evaluated.\n")
-        return {}
     forecasts = {}
     for base in models:
-        if base.name in ABSENCE_WEIGHTS:
-            model = AbsencesModel(base, ABSENCE_WEIGHTS[base.name], lineups)
-            table = add_absences(tables[base.name], lineups)
+        if base.name in weights:
+            model = AbsencesModel(base, weights[base.name], lineups, squad)
+            table = add_absences(tables[base.name], lineups, squad)
             forecasts[model.name] = walk_forward(table, Prepared(model), seasons)
     return forecasts
 
