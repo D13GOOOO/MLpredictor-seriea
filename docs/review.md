@@ -167,7 +167,8 @@ real table: no forecast up to the end of that week changed.
 - **Two best models, for two questions.** Two-speed answers "how far do
   football data alone go?". Past-odds answers "what is the best forecast
   before a match has odds?", and is the natural engine of the season
-  simulation (phase 13).
+  simulation (phase 13). (*Later:* both gained a correction for the missing
+  regulars, see [players.md](players.md).)
 - **Phases 9 and 10** should aim at what past-odds does not know yet: results
   the market has not priced, stakes and venue. The development matches
   promise 0.0002, and next to nothing more from gradient boosting.

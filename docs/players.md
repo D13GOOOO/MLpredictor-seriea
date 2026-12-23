@@ -178,3 +178,26 @@ Both models pass, narrowly: Serie A alone could not prove an effect this
 small. What makes it believable is that every gain is close to the one
 expected, with the same sign, and that the weights fitted on Serie A (−0.89,
 −1.30, −0.65 and −0.56) agree, within their errors, with the frozen ones.
+
+## In the project
+
+- `src/seriea/data/highlightly.py` reads the line-ups of the current season and
+  works out the minutes; `src/seriea/data/lineups.py` keeps the table.
+- `src/seriea/context/absences.py` computes the value, and
+  `src/seriea/models/absences.py` corrects a model's forecast with it, with the
+  weights fixed above.
+- `seriea update` downloads the line-ups if the `HIGHLIGHTLY_KEY` environment
+  variable holds a key, as many as a day's free quota allows, the latest
+  first. Without a key it says so and goes on.
+- `seriea evaluate` shows the corrected models, `past-odds + absences` and
+  `two-speed + absences`, when there are line-ups. For the past seasons,
+  download `games.csv.gz`, `appearances.csv.gz` and `game_lineups.csv.gz` of
+  transfermarkt-datasets into a folder and run `seriea import-lineups FOLDER`.
+
+The package gives the same result as the separate script that ran the test
+(0.00019 for past-odds, 0.00037 for two-speed). On **all** the 4,329 test
+matches, counting those where the value is unknown and nothing changes, the
+gains are 0.00016 ± 0.00014 and 0.00032 ± 0.00018: past-odds goes from 0.18975
+to 0.1896 and two-speed from 0.1933 to 0.1930. The matches of 2026-27 are not
+part of them: their line-ups were downloaded after this test, and are left
+to the check with the sealed matches.

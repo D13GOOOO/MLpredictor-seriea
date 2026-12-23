@@ -75,6 +75,7 @@ standard error. A gap smaller than about two standard errors could be chance.
 | `expected-goals` | The Dixon–Coles model with its strengths fitted on 80% goals and 20% chances created: xG, or shots on target where there is none (half-life of 270 days). | `models/expected_goals.py` |
 | `two-speed` | The expected goals model with two memories: long-run strengths (half-life of three years) as the starting point of the recent ones (six months). xG weighs 70% of the mix, shots on target 30%. | `models/two_speed.py` |
 | `past-odds` | The bookmakers' odds of matches **already played**, next to goals and chances. Never the odds of the match it forecasts, but its knowledge comes from the bookmakers: it is not a model of football data alone. | `models/past_odds.py` |
+| `past-odds + absences`, `two-speed + absences` | The two models above, corrected for the regulars missing from each side's last squad ([players.md](players.md)). They need the table of line-ups. | `models/absences.py` |
 | `bookmakers` | The betting odds, with the bookmaker's margin removed by a power (see [review.md](review.md)). The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
@@ -89,7 +90,9 @@ The 4,329 matches with average pre-match odds (all of them except one in
 | Model | Log loss | RPS | Brier | RPS gap from bookmakers |
 |---|---|---|---|---|
 | bookmakers (avg) | 0.9479 | **0.1881** | 0.5615 | — |
+| past-odds + absences | 0.9531 | 0.1896 | 0.5650 | +0.0014 ± 0.0005 |
 | past-odds | 0.9536 | 0.1897 | 0.5654 | +0.0016 ± 0.0005 |
+| two-speed + absences | 0.9644 | 0.1930 | 0.5725 | +0.0048 ± 0.0006 |
 | two-speed | 0.9655 | 0.1933 | 0.5732 | +0.0052 ± 0.0006 |
 | expected-goals | 0.9668 | 0.1937 | 0.5741 | +0.0056 ± 0.0007 |
 | dixon-coles | 0.9676 | 0.1940 | 0.5746 | +0.0059 ± 0.0007 |
@@ -212,6 +215,15 @@ other leagues and of the tuning seasons. Two became models: **two-speed**
 (0.00043 ± 0.00032 better than expected-goals: small, and not certain on
 Serie A alone) and **past-odds** (0.00355 ± 0.00050 better than two-speed, in
 all twelve seasons). The whole story is in [review.md](review.md).
+
+### Who is missing
+
+The first information that adds to the bookmakers' own early odds: the share
+of its regulars that a side was missing in its last match. Fixed in advance
+and confirmed on six leagues never used before, it then passed on Serie A for
+both of the best models, narrowly (0.00019 ± 0.00016 for past-odds, 0.00037 ±
+0.00021 for two-speed, on the 3,735 matches where it is known). The whole
+story, cautions included, is in [players.md](players.md).
 
 ### The sealed final check
 
