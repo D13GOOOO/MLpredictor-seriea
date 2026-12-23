@@ -222,6 +222,13 @@ Taken by the owner on 20 December 2026:
    answer questions such as how much line-ups or market values would have
    helped in past seasons.
 
+Taken in phase 12, on 23 December 2026:
+
+7. **football-data.org's free tier gives the fixture list**, with the credit
+   its terms ask for. It agreed with our table on every kick-off and score;
+   the alternatives are out of date (openfootball) or do not allow storing
+   their data (fixturedownload.com). See `docs/fixtures.md`.
+
 Free services that need an account (the free tiers of football-data.org and
 API-Football) are registered by the owner, if and when a sub-phase needs
 them; their keys stay in environment variables, never in the repository.

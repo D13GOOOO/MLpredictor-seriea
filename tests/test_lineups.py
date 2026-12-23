@@ -6,6 +6,7 @@ checks that it travels only in the request's header, never in an address.
 """
 
 import json
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from seriea.data.highlightly import match_minutes, minute
 from seriea.data.http import HttpClient
 from seriea.data.lineups import (
     LINEUP_COLUMNS,
+    announced_squads,
     import_research_lineups,
     load_lineups,
     update_lineups,
@@ -171,6 +173,37 @@ def test_a_match_without_line_ups_is_skipped(tmp_path: Path) -> None:
     client, _ = _client(api)
 
     assert update_lineups(SEASON, KEY, data_dir=tmp_path, client=client).empty
+
+
+def test_the_squads_just_announced_are_read_without_being_saved(tmp_path: Path) -> None:
+    """Before kick-off we know who is there, not how long he will play: nothing to save."""
+    coming = _match(1, "2027-01-02", "AC Milan", "AS Roma", state="Not started")
+    later = _match(2, "2027-01-02", "AS Roma", "AC Milan", state="Not started")
+    later["date"] = "2027-01-02T20:45:00.000Z"
+    api = _api(coming, later)
+    api[highlightly.day_url(SEASON, date(2027, 1, 2))] = api[highlightly.matches_url(SEASON)]
+    client, session = _client(api)
+    now = datetime(2027, 1, 2, 17, 15, tzinfo=UTC)  # 45 minutes before the first
+
+    squads = announced_squads(SEASON, KEY, now=now, client=client)
+
+    assert list(squads.columns) == list(LINEUP_COLUMNS)
+    assert len(squads) == 32 and set(squads["team"]) == {"Milan", "Roma"}
+    assert (squads["minutes"] == 0).all()
+    # The later match is hours away: asking would waste a request.
+    assert highlightly.lineups_url(2) not in session.requested
+
+
+def test_squads_not_announced_yet_are_simply_missing() -> None:
+    """Until the line-ups are out the API answers with empty ones."""
+    api = _api(_match(1, "2027-01-02", "AC Milan", "AS Roma", state="Not started"))
+    api[highlightly.day_url(SEASON, date(2027, 1, 2))] = api[highlightly.matches_url(SEASON)]
+    empty = {side: {**LINEUPS[side], "initialLineup": [], "substitutes": []} for side in LINEUPS}
+    api[highlightly.lineups_url(1)] = FakeResponse(200, json.dumps(empty).encode())
+    client, _ = _client(api)
+
+    now = datetime(2027, 1, 2, 17, 15, tzinfo=UTC)
+    assert announced_squads(SEASON, KEY, now=now, client=client).empty
 
 
 def test_the_research_tables_become_the_same_table(tmp_path: Path) -> None:

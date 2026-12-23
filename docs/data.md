@@ -129,9 +129,10 @@ Any failure stops `seriea update` with a list of the offending matches.
 
 ## Other tables
 
-`seriea update` also builds four tables beside the match table, used by the
-context features (`docs/context.md`, `docs/cups.md`, `docs/squads.md`) and by
-the correction for the missing regulars (`docs/players.md`):
+`seriea update` also builds five tables beside the match table, used by the
+context features (`docs/context.md`, `docs/cups.md`, `docs/squads.md`), by the
+correction for the missing regulars (`docs/players.md`) and by the forecasts of
+the next round (`docs/fixtures.md`):
 
 | File | Read with | One row per | Source |
 |---|---|---|---|
@@ -139,6 +140,7 @@ the correction for the missing regulars (`docs/players.md`):
 | `data/processed/cup_matches.parquet` | `load_cup_matches()` (`seriea.data.cups`) | match of a Serie A club in another competition since 1995-96: date, competition, teams (canonical names for Serie A clubs), goals (empty if not played yet) | Wikipedia |
 | `data/processed/squad_changes.parquet` | `load_squads()` (`seriea.data.squads`) | Serie A club and season since 2005-06: league goals of last season let go and signed in the summer, per match (empty when unknown), and the day the summer window closed | Italian Wikipedia |
 | `data/processed/lineups.parquet` | `load_lineups()` (`seriea.data.lineups`) | player of a squad in a match: minutes played, 0 for who stayed on the bench | Highlightly for the current season, with your own key; `seriea import-lineups` for the past |
+| `data/processed/fixtures.parquet` | `load_fixtures()` (`seriea.data.fixtures`) | match of the season in progress, played or not: round, kick-off in universal time, whether it is settled, whether it is over, and the odds of the next few days | football-data.org, with your own key; odds from football-data.co.uk |
 
 The cup table is checked before it is saved: every Serie A club of every
 finished season must appear in its Coppa Italia, apart from the known gaps

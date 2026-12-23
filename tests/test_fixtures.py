@@ -1,88 +1,124 @@
-"""Tests for the fatigue features built from cup matches (``seriea.context.fixtures``).
+"""Tests for the fixture list (``seriea.data.fixtures``).
 
-A tiny season: three clubs, a few Serie A matches and a few cup matches with
-known dates, so every value can be worked out by hand.
+A fake football-data.org serves a league of four teams; a fake
+football-data.co.uk serves the odds of the coming matches. The key is made up.
 """
+
+import json
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
 
-from seriea.context.fixtures import add_fixtures
-from seriea.context.schedule import add_rest
-from tests.helpers import synthetic_league
+from seriea.data import fixtures as source
+from seriea.data.fixtures import load_fixtures, parse_fixtures, update_fixtures
+from seriea.data.football_data import DataFormatError, parse_upcoming_odds
+from seriea.data.http import DownloadError, HttpClient
+from seriea.seasons import Season
+from tests.helpers import FakeResponse, FakeSession
+
+KEY = "made-up-key"
+SEASON = Season(2026)
+TEAMS = ("FC Internazionale Milano", "SS Lazio", "Bologna FC 1909", "US Sassuolo Calcio")
+
+ODDS_CSV = (
+    "Div,Date,Time,HomeTeam,AwayTeam,Referee,AvgH,AvgD,AvgA,Avg>2.5,Avg<2.5,AvgCH,AvgCD,AvgCA\n"
+    "E0,02/01/2027,15:00,Arsenal,Chelsea,,1.80,3.60,4.50,1.90,1.95,,,\n"
+    "I1,02/01/2027,14:00,Inter,Lazio,,1.50,4.20,6.50,1.75,2.05,,,\n"
+).encode("utf-8-sig")
 
 
-def _league() -> pd.DataFrame:
-    rows = [
-        ("2020-09-20", "A", "B"),  # a Sunday
-        ("2020-09-27", "B", "A"),  # A played a cup match on the Wednesday before
-        ("2020-10-04", "A", "C"),
-        ("2020-10-25", "C", "B"),  # three weeks later: everyone rested
+def _answer() -> dict[str, Any]:
+    """Every team against every other, home and away: the first match is over, one is not dated."""
+    pairs = [(home, away) for home in TEAMS for away in TEAMS if home != away]
+    matches = [
+        {
+            "utcDate": f"2027-01-{number + 1:02d}T17:00:00Z",
+            "status": "TIMED",
+            "matchday": 1 + number // 2,
+            "homeTeam": {"name": home},
+            "awayTeam": {"name": away},
+        }
+        for number, (home, away) in enumerate(pairs)
     ]
-    frame = pd.DataFrame(rows, columns=["date", "home_team", "away_team"])
-    frame["date"] = pd.to_datetime(frame["date"])
-    return frame
+    matches[0]["status"] = "FINISHED"
+    matches[-1]["status"] = "SCHEDULED"
+    return {"matches": matches}
 
 
-def _cups() -> pd.DataFrame:
-    rows = [
-        ("2020-09-23", "Champions League", "A", "Foreign club", 1, 0),
-        ("2020-09-30", "Champions League", "Foreign club", "A", 2, 2),
-        ("2020-10-27", "Coppa Italia", "B", "Lower league club", None, None),  # not played yet
-    ]
-    frame = pd.DataFrame(
-        rows,
-        columns=["date", "competition", "home_team", "away_team", "home_goals", "away_goals"],
+def _client(odds: FakeResponse | None = None) -> tuple[HttpClient, FakeSession]:
+    session = FakeSession(
+        {
+            source.fixtures_url(SEASON): FakeResponse(200, json.dumps(_answer()).encode()),
+            source.ODDS_URL: odds or FakeResponse(200, ODDS_CSV),
+        }
     )
-    frame["date"] = pd.to_datetime(frame["date"])
-    return frame
+    return HttpClient(session=session, min_interval=0), session  # type: ignore[arg-type]
 
 
-def test_rest_counts_every_competition() -> None:
-    """The midweek cup match shortens A's rest before its next league match to four days."""
-    table = add_fixtures(_league(), _cups())
+def test_fixtures_have_our_names_and_an_exact_kick_off() -> None:
+    """One row per match, in order of time, with what is settled and what is not."""
+    table = parse_fixtures(_answer(), SEASON)
 
-    # A: first match; 4 days after the cup match on 23 September; 4 after the one on the 30th.
-    assert table["home_rest_all"].tolist() == pytest.approx([2.0, 1.0, 4 / 7, 2.0])
-    assert table["away_rest_all"].tolist() == pytest.approx([2.0, 4 / 7, 2.0, 2.0])
-
-
-def test_next_cup_counts_the_days_to_the_side_s_next_cup_match() -> None:
-    """A plays in Europe three days after its first two league matches; B's cup match is
-    two days after its last league match, and is counted although not played yet."""
-    table = add_fixtures(_league(), _cups())
-
-    assert table["home_next_cup"].tolist() == pytest.approx([3 / 7, 2.0, 2.0, 2.0])
-    assert table["away_next_cup"].tolist() == pytest.approx([2.0, 3 / 7, 2.0, 2 / 7])
+    assert len(table) == 12
+    first, last = table.iloc[0], table.iloc[-1]
+    assert (first["home_team"], first["away_team"], first["round"]) == ("Inter", "Lazio", 1)
+    assert first["kickoff"] == pd.Timestamp("2027-01-01 17:00", tz="UTC")
+    assert first["finished"] and first["confirmed"]
+    assert not last["finished"] and not last["confirmed"]
+    assert table["kickoff"].is_monotonic_increasing
 
 
-def test_without_cup_matches_rest_is_the_league_rest() -> None:
-    """A season without cup matches gives the same rest as the Serie A-only feature."""
-    matches = synthetic_league(seasons=2)
-    no_cups = _cups().iloc[:0]
-
-    table = add_fixtures(matches, no_cups)
-    league_only = add_rest(matches)
-
-    assert table["home_rest_all"].tolist() == pytest.approx(league_only["home_rest"].tolist())
-    assert table["away_rest_all"].tolist() == pytest.approx(league_only["away_rest"].tolist())
-    assert (table[["home_next_cup", "away_next_cup"]] == 2.0).all().all()
+def test_an_incomplete_calendar_is_refused() -> None:
+    """A season where some match is missing, or listed twice, would mislead a simulation."""
+    answer = _answer()
+    missing = {"matches": answer["matches"][1:]}
+    twice = {"matches": [*answer["matches"][1:], answer["matches"][1]]}
+    for wrong in (missing, twice):
+        with pytest.raises(DataFormatError, match="2026-27"):
+            parse_fixtures(wrong, SEASON)
 
 
-def test_rest_does_not_look_ahead() -> None:
-    """Cutting both tables at any date leaves the rest of the earlier matches unchanged."""
-    league, cups = _league(), _cups()
-    full = add_fixtures(league, cups)
-    for cut in league["date"]:
-        earlier = league[league["date"] < cut]
-        cut_table = add_fixtures(earlier, cups[cups["date"] < cut])
-        assert cut_table["home_rest_all"].tolist() == full["home_rest_all"][: len(earlier)].tolist()
-        assert cut_table["away_rest_all"].tolist() == full["away_rest_all"][: len(earlier)].tolist()
+def test_the_odds_of_the_coming_matches_are_only_serie_a_s() -> None:
+    """The file covers many leagues, whose teams we do not know."""
+    odds = parse_upcoming_odds(ODDS_CSV, SEASON)
+
+    assert odds[["home_team", "away_team"]].to_numpy().tolist() == [["Inter", "Lazio"]]
+    assert odds.loc[0, "odds_avg_home"] == 1.50
+    assert odds.loc[0, "odds_avg_under_2_5"] == 2.05
+    assert pd.isna(odds.loc[0, "odds_avg_close_home"])
 
 
-def test_next_cup_uses_only_the_dates_of_coming_matches_not_their_results() -> None:
-    """A coming cup match is known from the fixture list; its result is not, and is not used."""
-    league, cups = _league(), _cups()
-    without_results = cups.assign(home_goals=None, away_goals=None)
+def test_a_file_without_serie_a_gives_no_odds() -> None:
+    """During the breaks the file has no Serie A match: a normal day, not an error."""
+    only_england = b"\n".join(ODDS_CSV.splitlines()[:2])
+    odds = parse_upcoming_odds(only_england, SEASON)
+    assert odds.empty and "odds_avg_home" in odds.columns
 
-    pd.testing.assert_frame_equal(add_fixtures(league, cups), add_fixtures(league, without_results))
+
+def test_update_saves_fixtures_and_odds_together(tmp_path: Path) -> None:
+    """The odds sit beside their match, empty for the others; the key is in no address."""
+    client, session = _client()
+
+    saved = update_fixtures(SEASON, KEY, data_dir=tmp_path, client=client)
+
+    pd.testing.assert_frame_equal(load_fixtures(tmp_path), saved)
+    assert saved["odds_avg_home"].notna().sum() == 1
+    assert not any(KEY in url for url in session.requested)
+
+
+def test_the_odds_are_welcome_but_not_necessary(tmp_path: Path) -> None:
+    """If their site does not answer, the fixtures are saved all the same."""
+    client, _ = _client(odds=FakeResponse(429))
+    saved = update_fixtures(SEASON, KEY, data_dir=tmp_path, client=client)
+    assert len(saved) == 12 and saved["odds_avg_home"].isna().all()
+
+
+def test_a_failure_of_the_fixtures_is_an_error(tmp_path: Path) -> None:
+    """Without them there is nothing to save, and the old list must not be touched."""
+    client = HttpClient(session=FakeSession({}), min_interval=0)  # type: ignore[arg-type]
+    with pytest.raises(DownloadError):
+        update_fixtures(SEASON, KEY, data_dir=tmp_path, client=client)
+    with pytest.raises(FileNotFoundError, match="FOOTBALL_DATA_ORG_KEY"):
+        load_fixtures(tmp_path)
