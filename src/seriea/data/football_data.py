@@ -325,6 +325,43 @@ def parse_season_csv(content: bytes, season: Season) -> pd.DataFrame:
     return table[list(SCHEMA)].astype(SCHEMA)
 
 
+def parse_upcoming_odds(content: bytes, season: Season) -> pd.DataFrame:
+    """Read the odds of Serie A's coming matches from the site's ``fixtures.csv``.
+
+    The file lists the matches of the next few days of every league, with the
+    same column names as the season files but, of course, no results. Only
+    Serie A's rows are used: often there are none, between two rounds.
+
+    Args:
+        content: The file exactly as downloaded, as bytes.
+        season: The season in progress, used in error messages.
+
+    Returns:
+        A table with ``home_team``, ``away_team`` and every ``odds_*`` column
+        of :data:`SCHEMA`, one row per match.
+
+    Raises:
+        DataFormatError: The file is malformed.
+        UnknownTeamError: A team name is not in the list of known clubs.
+    """
+    raw = _read_raw_table(content, season)
+    raw = raw[raw["Div"] == LEAGUE_CODE] if "Div" in raw.columns else raw.iloc[:0]
+    raw = raw.reset_index(drop=True)
+    table = pd.DataFrame(index=raw.index)
+    for side, source in (("home_team", "HomeTeam"), ("away_team", "AwayTeam")):
+        names = raw[source] if source in raw.columns else pd.Series(dtype=str)
+        table[side] = pd.Series(canonical_teams(names), index=raw.index, dtype="string")
+    for column in COLUMNS:
+        if column.name.startswith("odds_"):
+            found = _find_source(raw, column)
+            table[column.name] = (
+                pd.Series(float("nan"), index=raw.index)
+                if found is None
+                else _convert(raw[found], column, found, season)
+            )
+    return table
+
+
 def _read_raw_table(content: bytes, season: Season) -> pd.DataFrame:
     """Read the CSV file into a table where every cell is still plain text.
 

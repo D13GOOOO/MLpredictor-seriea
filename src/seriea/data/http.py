@@ -47,6 +47,7 @@ DEFAULT_ALLOWED_HOSTS = frozenset(
         "archive-api.open-meteo.com",  # Open-Meteo, the weather at each match
         "en.wikipedia.org",  # Wikipedia, the matches of the European cups and the Coppa Italia
         "it.wikipedia.org",  # Italian Wikipedia, for the oldest Coppa Italia seasons
+        "api.football-data.org",  # football-data.org, the fixtures of the season in progress
         "soccer.highlightly.net",  # Highlightly, the line-ups of the season in progress
     }
 )

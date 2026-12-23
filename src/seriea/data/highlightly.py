@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
@@ -43,6 +44,17 @@ def matches_url(season: Season, offset: int = 0) -> str:
         "season": season.start_year,
         "limit": PAGE_SIZE,
         "offset": offset,
+    }
+    return f"{BASE_URL}/matches?{urlencode(query)}"
+
+
+def day_url(season: Season, day: date) -> str:
+    """The address listing the matches of one day."""
+    query = {
+        "leagueId": SERIE_A_ID,
+        "season": season.start_year,
+        "date": day.isoformat(),
+        "limit": PAGE_SIZE,
     }
     return f"{BASE_URL}/matches?{urlencode(query)}"
 

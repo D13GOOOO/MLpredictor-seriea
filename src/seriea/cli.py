@@ -23,6 +23,8 @@ Examples::
     seriea tune-xg-forward            # the same on the real xG, choosing again before every season
     seriea select-context             # which context features clearly help, on past seasons
     seriea tune-market                # does the model add anything to the bookmakers' odds?
+    seriea predict                    # forecast the next round
+    seriea predict --squads           # the same an hour before kick-off, with the announced squads
     seriea import-lineups FOLDER      # past line-ups, from a dataset you downloaded (research)
     seriea -v update                  # same as update, with detailed log messages
 
@@ -47,11 +49,14 @@ from seriea.context.absences import add_absences
 from seriea.data import load_matches, update_matches
 from seriea.data.cups import FIRST_SEASON as FIRST_CUP_SEASON
 from seriea.data.cups import load_cup_matches, update_cup_matches
+from seriea.data.fixtures import CREDIT, load_fixtures, update_fixtures
+from seriea.data.fixtures import KEY_VARIABLE as FIXTURES_KEY_VARIABLE
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
 from seriea.data.lineups import (
     KEY_VARIABLE,
     MATCH_COLUMNS,
+    announced_squads,
     import_research_lineups,
     load_lineups,
     update_lineups,
@@ -115,8 +120,14 @@ from seriea.models.two_speed import TwoSpeedModel
 from seriea.ratings.elo import final_ratings
 from seriea.seasons import Season
 from seriea.teams import UnknownTeamError
+from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
 
 log = logging.getLogger("seriea")
+
+
+class MissingKeyError(RuntimeError):
+    """A command needs a key that is not in the environment."""
+
 
 _EXPECTED_ERRORS = (
     BacktestError,
@@ -124,6 +135,8 @@ _EXPECTED_ERRORS = (
     DataValidationError,
     DownloadError,
     FileNotFoundError,
+    MissingKeyError,
+    SeasonOverError,
     UnknownTeamError,
 )
 """Errors that can happen in normal use and whose message explains them well.
@@ -159,7 +172,10 @@ def cmd_update(args: argparse.Namespace) -> int:
     club (see :mod:`seriea.data.squads`), from Italian Wikipedia: twenty
     articles a season, about ten minutes the first time.
 
-    If the ``HIGHLIGHTLY_KEY`` environment variable holds a key, the line-ups
+    Two more steps need a free key each, and are skipped without it. With
+    ``FOOTBALL_DATA_ORG_KEY``, the fixture list of the season and the odds of
+    the coming matches (see :mod:`seriea.data.fixtures`), which ``seriea
+    predict`` needs. With ``HIGHLIGHTLY_KEY``, the line-ups
     of the current season follow (see :mod:`seriea.data.lineups`), as many as
     a day's free quota allows: the first times, run it on a few days in a row.
     """
@@ -176,9 +192,16 @@ def cmd_update(args: argparse.Namespace) -> int:
     squad_seasons = Season.span(first_squads, args.last or Season.current())
     squads = update_squads(squad_seasons, matches=matches, refresh=args.refresh)
     print(f"OK: summer squad changes of {len(squads)} club-seasons.")
+    season = Season.current()
+    key = os.environ.get(FIXTURES_KEY_VARIABLE, "").strip()
+    if key:
+        fixtures = update_fixtures(season, key)
+        left = int((~fixtures["finished"]).sum())
+        print(f"OK: fixtures of {season}, {left} matches still to be played. {CREDIT}.")
+    else:
+        print(f"SKIPPED: fixtures of the season ({FIXTURES_KEY_VARIABLE} is not set).")
     key = os.environ.get(KEY_VARIABLE, "").strip()
     if key:
-        season = Season.current()
         lineups = update_lineups(season, key)
         found = _count_matches(lineups[lineups["season"] == str(season)])
         print(f"OK: line-ups of {found} matches of {season}.")
@@ -202,6 +225,90 @@ def cmd_import_lineups(args: argparse.Namespace) -> int:
     count = _count_matches(import_research_lineups(args.folder))
     print(f"OK: line-ups of {count} {'match' if count == 1 else 'matches'}.")
     return 0
+
+
+def cmd_predict(args: argparse.Namespace) -> int:
+    """``seriea predict``: forecast the next round.
+
+    It uses the data of the last ``seriea update``. With ``--squads`` it also
+    asks Highlightly for the squads of the matches that start within two
+    hours, which make the forecast clearly better (``docs/players.md``).
+    It takes less than a minute: the model walks through the whole history,
+    exactly as in the backtest.
+    """
+    matches = load_matches()
+    fixtures = load_fixtures()
+    coming = next_round(fixtures, pd.Timestamp.now(tz="UTC"))
+    announced = None
+    if args.squads:
+        key = os.environ.get(KEY_VARIABLE, "").strip()
+        if not key:
+            raise MissingKeyError(f"--squads needs your Highlightly key in {KEY_VARIABLE}")
+        announced = announced_squads(Season.parse(coming["season"].iloc[0]), key)
+    try:
+        lineups = load_lineups()
+    except FileNotFoundError:
+        lineups = None
+    forecast = forecast_round(matches, coming, lineups, announced)
+
+    number = coming["round"].mode().iloc[0]
+    print(f"Round {number}, Italian time. 1 = home win, X = draw, 2 = away win.\n")
+    print(_forecast_table(forecast).to_string(index=False))
+    if forecast["bookmakers_home"].isna().all():
+        print("\nThe bookmakers' odds are not out yet: they come a few days before the round.")
+    if (forecast["squads"] == "unknown").all():
+        print(
+            "\nThe missing regulars are not known (docs/players.md): "
+            "the forecast does not count them."
+        )
+    else:
+        print(
+            "\nmissing: share of the recent minutes of each side played by those not in the\n"
+            "squad, read in the squads announced for the match or, before that, in the last ones."
+        )
+    late = unknown_results(matches, fixtures)
+    if len(late):
+        print(
+            f"\nNOTE: {len(late)} matches already played are not in the match table yet, and "
+            "the forecast\ndoes not know their results. Run `seriea update` again."
+        )
+    print(f"\n{CREDIT}. Odds: football-data.co.uk.")
+    return 0
+
+
+def _forecast_table(forecast: pd.DataFrame) -> pd.DataFrame:
+    """The forecasts as people read them: whole percentages, Italian time.
+
+    The bookmakers' probabilities and the absences appear only if at least
+    one match has them.
+    """
+    kickoff = forecast["kickoff"].dt.tz_convert("Europe/Rome")
+    when = kickoff.dt.strftime("%a %d %b %H:%M")
+    provisional = kickoff.dt.strftime("%a %d %b") + "  (?)"
+
+    def percent(column: str) -> pd.Series:
+        return forecast[column].map(lambda value: "-" if pd.isna(value) else f"{value:.0%}")
+
+    table = {
+        "kick-off": when.where(forecast["confirmed"], provisional),
+        "match": forecast["home_team"] + " - " + forecast["away_team"],
+        "1": percent("p_home"),
+        "X": percent("p_draw"),
+        "2": percent("p_away"),
+    }
+    if forecast["bookmakers_home"].notna().any():
+        table |= {
+            "bookmakers 1": percent("bookmakers_home"),
+            "bookmakers X": percent("bookmakers_draw"),
+            "bookmakers 2": percent("bookmakers_away"),
+        }
+    if (forecast["squads"] != "unknown").any():
+        table |= {
+            "missing home": percent("home_missing"),
+            "missing away": percent("away_missing"),
+            "squads": forecast["squads"],
+        }
+    return pd.DataFrame(table)
 
 
 def cmd_info(args: argparse.Namespace) -> int:
@@ -625,6 +732,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     update.add_argument("--refresh", action="store_true", help="download again even if cached")
     update.set_defaults(handler=cmd_update)
+
+    predict = commands.add_parser("predict", help="forecast the next round")
+    predict.add_argument(
+        "--squads",
+        action="store_true",
+        help="use the squads just announced (an hour before kick-off; needs HIGHLIGHTLY_KEY)",
+    )
+    predict.set_defaults(handler=cmd_predict)
 
     info = commands.add_parser("info", help="summarize the match table")
     info.set_defaults(handler=cmd_info)

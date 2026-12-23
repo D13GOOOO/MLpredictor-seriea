@@ -50,6 +50,11 @@ ALIASES: dict[str, str] = {
     "Internazionale": "Inter",
     "Hellas Verona": "Verona",
     "SPAL": "Spal",
+    # football-data.org's fixture list:
+    "Bologna FC 1909": "Bologna",
+    "FC Internazionale Milano": "Inter",
+    "SS Lazio": "Lazio",
+    "US Sassuolo Calcio": "Sassuolo",
     # Highlightly's line-ups:
     "AS Roma": "Roma",
     # transfermarkt-datasets, the past line-ups (docs/players.md):

@@ -6,6 +6,7 @@ parses, passes validation and agrees across sources:
 
 * a few football-data.co.uk seasons, one per era of its format (1993-94,
   2005-06, 2024-25);
+* the odds of the coming matches, whose file covers many leagues;
 * one season of Understat xG from the Internet Archive (2023-24), joined to
   the football-data.co.uk matches of the same season.
 
@@ -21,6 +22,7 @@ import pytest
 
 from seriea.data import football_data as fd
 from seriea.data import understat
+from seriea.data.fixtures import ODDS_URL
 from seriea.data.http import HttpClient
 from seriea.data.validation import validate_matches
 from seriea.seasons import Season
@@ -34,6 +36,12 @@ def test_real_past_season_parses_and_validates(season: Season, tmp_path: Path) -
     path = fd.fetch_season(season, HttpClient(), tmp_path)
     table = fd.parse_season_csv(path.read_bytes(), season)
     validate_matches(table, complete_seasons=[season.label])
+
+
+def test_the_odds_of_the_coming_matches_parse() -> None:
+    """The file changes every few days, and may well hold no Serie A match: it must parse anyway."""
+    odds = fd.parse_upcoming_odds(HttpClient().get_bytes(ODDS_URL), Season.current())
+    assert "odds_avg_home" in odds.columns
 
 
 def test_archived_understat_season_is_complete_and_agrees(tmp_path: Path) -> None:

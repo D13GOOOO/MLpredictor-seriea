@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -50,6 +51,10 @@ LINEUP_COLUMNS = (*MATCH_COLUMNS, "team", "player", "minutes")
 
 MAX_REQUESTS = 90
 """How many requests one update may make: a little less than a day's quota."""
+
+ANNOUNCED_BEFORE = timedelta(hours=2)
+"""How long before a match it makes sense to ask for its squads: they are
+published about an hour before, and every request counts."""
 
 RESEARCH_FILES = ("games.csv.gz", "appearances.csv.gz", "game_lineups.csv.gz")
 """The files of ``transfermarkt-datasets`` that :func:`import_research_lineups` reads."""
@@ -130,6 +135,46 @@ def update_lineups(
     # After a stop, matches downloaded by earlier runs may still be on disk
     # but not in ``frames``: they are already in the saved table, which _save keeps.
     return _save(frames, data_dir)
+
+
+def announced_squads(
+    season: Season,
+    key: str,
+    *,
+    now: datetime | None = None,
+    client: HttpClient | None = None,
+) -> pd.DataFrame:
+    """The squads of the matches about to start, if they have been announced.
+
+    It costs one request, plus one for each match that starts within
+    :data:`ANNOUNCED_BEFORE`. Nothing is saved: the minutes, all 0 here, will
+    only be known at the end, when :func:`update_lineups` downloads the match.
+
+    Args:
+        season: The season in progress.
+        key: The user's key for Highlightly.
+        now: The current time (tests use it to simulate a given moment).
+        client: The HTTP client to download with (tests pass a fake one).
+
+    Returns:
+        Rows in the format of the table of line-ups; none for a match whose
+        squads are not both out.
+    """
+    now = now or datetime.now(tz=UTC)
+    client = client or HttpClient()
+    frames = [_empty()]
+    # Kick-offs are given in universal time, by which no match crosses midnight.
+    for match in highlightly.fetch(client, highlightly.day_url(season, now.date()), key)["data"]:
+        wait = datetime.fromisoformat(match["date"]) - now
+        if not timedelta(0) < wait <= ANNOUNCED_BEFORE:
+            continue
+        found = highlightly.fetch(client, highlightly.lineups_url(match["id"]), key)
+        if not all(highlightly.match_minutes(found, []).values()):
+            log.warning("Squads not announced yet for %s", _title(match))
+            continue
+        rows = _match_rows(season, match, {"lineups": found, "events": []})
+        frames.append(rows.assign(minutes=0.0))
+    return pd.concat(frames, ignore_index=True)
 
 
 def _title(match: dict[str, dict[str, str]]) -> str:

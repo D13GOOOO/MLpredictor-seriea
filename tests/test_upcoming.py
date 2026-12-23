@@ -144,7 +144,7 @@ def test_without_odds_there_is_a_forecast_all_the_same() -> None:
 def test_the_absences_correct_the_forecast() -> None:
     """With the line-ups the forecast is that of "past-odds + absences" in the backtest."""
     played, fixtures, league = _league()
-    lineups = _lineups(played, out=fixtures.loc[0, "home_team"])
+    lineups = _lineups(played, out=str(fixtures["home_team"].iloc[0]))
     model = AbsencesModel(PastOddsModel(), ABSENCE_WEIGHTS["past-odds"], lineups)
     expected = walk_forward(league, model, [Season(2012)]).loc[len(played) :]
 
@@ -152,18 +152,18 @@ def test_the_absences_correct_the_forecast() -> None:
 
     # Only the first match of the week: after it, the backtest has moved on.
     np.testing.assert_allclose(forecast[PROBABILITY_COLUMNS].iloc[0], expected.iloc[0], atol=1e-9)
-    assert forecast.loc[0, "home_missing"] > 0
+    assert forecast["home_missing"].iloc[0] > 0
     assert forecast.loc[0, "squads"] == "last match"
 
 
 def test_announced_squads_take_the_place_of_the_last_ones() -> None:
     """Only for the matches whose squads are out: the others keep the earlier correction."""
     played, fixtures, _ = _league()
-    home, away = fixtures.loc[0, ["home_team", "away_team"]]
+    home, away = (str(fixtures[name].iloc[0]) for name in ("home_team", "away_team"))
     lineups = _lineups(played, out=home)
     announced = pd.DataFrame(
         [
-            (fixtures.loc[0, "season"], home, away, team, str(number), 0.0)
+            (fixtures["season"].iloc[0], home, away, team, str(number), 0.0)
             for team, first in ((home, 0), (away, 3))  # everybody is back; three are out
             for number in range(first, first + 16)
         ],
@@ -174,12 +174,15 @@ def test_announced_squads_take_the_place_of_the_last_ones() -> None:
     after = forecast_round(played, fixtures, lineups=lineups, announced=announced)
 
     assert after["squads"].tolist() == ["announced", *before["squads"].iloc[1:]]
-    assert after.loc[0, "home_missing"] < before.loc[0, "home_missing"]
-    assert after.loc[0, "away_missing"] > 0
-    assert after.loc[0, "p_home"] > before.loc[0, "p_home"]
+    names = ["home_missing", "away_missing", "p_home", "bookmakers_home", "bookmakers_away"]
+    now = dict(zip(names, after[names].to_numpy(dtype=float)[0], strict=True))
+    then = dict(zip(names, before[names].to_numpy(dtype=float)[0], strict=True))
+    assert now["home_missing"] < then["home_missing"]
+    assert now["away_missing"] > 0
+    assert now["p_home"] > then["p_home"]
     # The bookmakers' odds, set days before, get their own correction.
-    gap = after.loc[0, "home_missing"] - after.loc[0, "away_missing"]
-    ratio = np.log(after.loc[0, "bookmakers_home"] / after.loc[0, "bookmakers_away"])
-    early = np.log(before.loc[0, "bookmakers_home"] / before.loc[0, "bookmakers_away"])
-    assert ratio - early == pytest.approx(SQUAD_WEIGHTS["bookmakers (avg)"] * gap)
+    gap = now["home_missing"] - now["away_missing"]
+    moved = np.log(now["bookmakers_home"] / now["bookmakers_away"])
+    early = np.log(then["bookmakers_home"] / then["bookmakers_away"])
+    assert moved - early == pytest.approx(SQUAD_WEIGHTS["bookmakers (avg)"] * gap)
     pd.testing.assert_frame_equal(after.iloc[1:], before.iloc[1:])

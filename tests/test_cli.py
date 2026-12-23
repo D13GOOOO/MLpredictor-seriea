@@ -75,7 +75,7 @@ def test_evaluate_adds_the_missing_regulars_when_there_are_line_ups(
     assert "+ squads" not in output.split("An hour before kick-off")[0]
 
 
-def _coming_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+def _coming_matches(monkeypatch: pytest.MonkeyPatch, odds: bool = True) -> None:
     """Three seasons of the made-up league, whose last two matches are still to be played."""
     league = synthetic_league(seasons=3)
     coming = league.iloc[-2:]
@@ -83,6 +83,8 @@ def _coming_matches(monkeypatch: pytest.MonkeyPatch) -> None:
     fixtures = coming[["season", "home_team", "away_team", *coming.filter(like="odds_")]].assign(
         round=10, kickoff=soon, finished=False, confirmed=True
     )
+    if not odds:
+        fixtures = fixtures.drop(columns=fixtures.filter(like="odds_").columns)
     monkeypatch.setattr(cli, "load_matches", lambda: league.iloc[:-2])
     monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures.reset_index(drop=True))
 
@@ -100,6 +102,20 @@ def test_predict_prints_the_next_round(
     assert "bookmakers" in output
     assert output.count("%") >= 12
     assert "Football-Data.org" in output  # its terms ask for the credit
+
+
+def test_predict_says_what_is_not_known_yet(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without odds and line-ups their columns would be empty: two sentences replace them."""
+    _coming_matches(monkeypatch, odds=False)
+
+    assert cli.main(["predict"]) == 0
+
+    output = capsys.readouterr().out
+    assert "odds are not out yet" in output
+    assert "missing regulars are not known" in output
+    assert " - \n" not in output and "bookmakers 1" not in output
 
 
 def test_predict_asks_for_the_squads_only_when_told(
