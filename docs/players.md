@@ -65,3 +65,27 @@ Written before any match of these leagues was downloaded or looked at.
   the frozen weight improves the RPS by at least one standard error **and** a
   weight fitted on these leagues is negative by at least two.
 - If it is not confirmed, the idea is dropped.
+
+## What the confirmation said
+
+Run once, on 18,033 matches with odds and with the value known for both sides:
+
+| Against | RPS | Gain with the frozen weight | Weight fitted here |
+|---|---|---|---|
+| early odds | 0.19048 | **0.00012 ± 0.00007** | −0.49 ± 0.14 |
+| closing odds | 0.18964 | 0.00007 ± 0.00007 | −0.39 ± 0.14 |
+
+**Confirmed:** the gain is 1.8 standard errors (one was asked), the fitted
+weight 3.5 (two were asked), almost equal to the frozen one, and negative in
+each of the six leagues. It is the first thing in this project that adds to
+the bookmakers' early odds. The market seems to discount too little the
+absence of regulars that everybody already knows about.
+
+Three cautions:
+
+- **It is tiny.** 0.00012 is less than a tenth of the gap between past-odds
+  and the odds, and far below the bookmakers' margin: no way to win money.
+- **Against the closing odds it is not proven**: the fitted weight is clear,
+  the gain in RPS is only one standard error.
+- **It needs data we do not have for the current season**: who was in the
+  squad of the last match, and how much each player had played.
