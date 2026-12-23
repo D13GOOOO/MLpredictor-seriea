@@ -161,3 +161,20 @@ The rule, for past-odds and for two-speed separately:
 | minus one standard error or less | Dropped |
 
 The early and closing odds are reported but decide nothing.
+
+### What it said
+
+Run once, on the 3,735 matches where the value is known (the 4,180 of Serie A
+2015-16 to 2025-26 were all found in the dataset):
+
+| Forecast | RPS before | RPS after | Gain | Standard errors | Decision |
+|---|---|---|---|---|---|
+| past-odds | 0.19003 | 0.18984 | 0.00019 ± 0.00016 | 1.2 | **enters the model** |
+| two-speed | 0.19347 | 0.19310 | 0.00037 ± 0.00021 | 1.8 | **enters the model** |
+| early odds | 0.18844 | 0.18835 | 0.00009 ± 0.00009 | 1.0 | reported only |
+| closing odds | 0.18741 | 0.18734 | 0.00007 ± 0.00010 | 0.7 | reported only |
+
+Both models pass, narrowly: Serie A alone could not prove an effect this
+small. What makes it believable is that every gain is close to the one
+expected, with the same sign, and that the weights fitted on Serie A (−0.89,
+−1.30, −0.65 and −0.56) agree, within their errors, with the frozen ones.
