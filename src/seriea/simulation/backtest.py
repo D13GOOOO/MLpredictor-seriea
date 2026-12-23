@@ -26,6 +26,7 @@ be foreseen from football data, and are ignored on both sides.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -221,7 +222,7 @@ def event_calibration(found: pd.DataFrame, bins: int = 5) -> pd.DataFrame:
         ]
     )
     edges = [number / bins for number in range(bins + 1)]
-    names = [f"{low:.0%} to {high:.0%}" for low, high in zip(edges, edges[1:], strict=False)]
+    names = [f"{low:.0%} to {high:.0%}" for low, high in pairwise(edges)]
     groups = events.groupby(
         pd.cut(events["p"], edges, labels=names, include_lowest=True), observed=True
     )
