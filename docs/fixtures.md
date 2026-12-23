@@ -50,6 +50,19 @@ squads just announced and uses them for our forecast and for the bookmakers'
 early odds: on past seasons that was worth 0.0010 and 0.0005 of RPS. It
 costs one request, plus one for each match that starts within two hours.
 
+## The record
+
+Every time it runs, `seriea predict` adds its forecasts to `data/forecasts.csv`,
+one line per match, with the moment they were made, the bookmakers'
+probabilities and what was known of the squads. A match already started is
+never written, and older lines are never changed: a second forecast of the
+same match is one more line. To record both the early forecast and that of the
+last hour, run the command at both moments.
+
+The file is the only one in the `data` folder that cannot be rebuilt: keep a
+copy of it. Nothing scores it for now, because its matches are part of the
+sealed final check.
+
 ## Are they the forecasts we evaluated?
 
 Yes, and a test makes sure of it: a match still to be played gets the same
@@ -70,7 +83,8 @@ running the command again on Monday, after an update, closes the gap.
   early it publishes them is to be seen from 2 January 2027.
 - Only the next round is forecast. For matches months away the past-odds
   model would forget the odds it knows, whose weight halves every 12 days:
-  the simulation will have to use the strengths of today.
+  the season simulation starts from the strengths of today instead
+  ([simulation.md](simulation.md)).
 - The forecasts of the sealed matches, from 1 January 2027, are made but not
   scored: the final check stays closed (`src/seriea/evaluation/holdout.py`).
 - They are forecasts, not betting advice: the bookmakers remain slightly

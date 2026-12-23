@@ -25,6 +25,7 @@ dist/
 .claude/settings.local.json
 
 # Downloaded and generated data: rebuild it with `seriea update`.
+# (Only data/forecasts.csv, the record of the forecasts made, cannot be rebuilt.)
 # The leading slash limits the rule to the top-level folder: without it,
 # the source package src/seriea/data/ was ignored too.
 /data/

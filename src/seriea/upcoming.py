@@ -109,7 +109,7 @@ def forecast_round(
     """
     base = PastOddsModel()
     bookmakers = BookmakerModel("avg")
-    table = base.add_features(_with_fixtures(matches, fixtures))
+    table = base.add_features(with_fixtures(matches, fixtures))
     coming = table.index[len(matches) :]
     season = fixtures["season"].iloc[0]
     base.fit(table[table["season"] < season])
@@ -151,7 +151,7 @@ def forecast_round(
     )
 
 
-def _with_fixtures(matches: pd.DataFrame, fixtures: pd.DataFrame) -> pd.DataFrame:
+def with_fixtures(matches: pd.DataFrame, fixtures: pd.DataFrame) -> pd.DataFrame:
     """The match table with the fixtures at the end, everything about their outcome empty."""
     new = pd.RangeIndex(matches.index.max() + 1, matches.index.max() + 1 + len(fixtures))
     table = matches.reindex(matches.index.append(new))

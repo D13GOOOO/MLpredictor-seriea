@@ -9,10 +9,11 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** phases 1 to 8 of 18 complete: the data foundation, historical xG, Elo
-> ratings, the evaluation framework, time-decay weighting, the goals models
-> (Poisson, Dixon–Coles, expected goals) and the search for more information.
-> See the [architecture](#architecture), the
+> **Status:** 12 phases of 18 complete. The project forecasts the next round
+> (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
+> both tested on past seasons. Next come the feature table, machine learning
+> and the combination of the models (phases 9 to 11), then the notebooks and
+> the web app. See the [architecture](#architecture), the
 > [roadmap](#roadmap) and the [first results](#results-so-far).
 
 ## Quick start
@@ -31,6 +32,8 @@ seriea update            # every Serie A season since 1993-94, the weather and t
                          # (about 20 minutes the first time, a minute afterwards)
 seriea info              # season-by-season overview of what was downloaded
 seriea predict           # forecast the next round (needs a free key, see below)
+seriea simulate          # title, top four and relegation chances (same key)
+seriea evaluate-simulation  # were past simulations right?
 seriea ratings           # current Elo ratings of the teams
 seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
 seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
@@ -131,7 +134,7 @@ flowchart TB
         WF ~~~ SC ~~~ TUNE
     end
 
-    subgraph SIM["⑥ Season simulation · phases 13–14"]
+    subgraph SIM["⑥ Season simulation · seriea.simulation"]
         direction LR
         MC["Monte Carlo<br/>sampled scores · tie-breaks"]
         TAB["Title · Europe ·<br/>relegation odds"]
@@ -165,8 +168,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,CLI,K1 done
-    class FT,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,K1 done
+    class FT,ML,ENS,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -244,10 +247,11 @@ interfaces nothing about how a model is fitted.
    score) and *calibration tables*; differences between models come with
    *paired standard errors*. Settings are chosen by *grid search* on tuning
    seasons kept apart from the test seasons.
-6. **Season simulation** (planned). A *Monte Carlo* simulation samples the
-   scores of the remaining matches from the goals models thousands of times,
+6. **Season simulation** (`seriea.simulation`). A *Monte Carlo* simulation
+   samples the scores of the remaining matches from the past-odds model
+   thousands of times, with strengths that follow a *random walk*,
    applies Serie A's tie-break rules, and counts how often each team wins the
-   title, reaches Europe or goes down. Like every model, it will be
+   title, reaches the top four or goes down. Like every model, it is
    backtested on past seasons.
 7. **Interfaces.** Thin layers over the core library: the `seriea` command
    (no logic of its own, only parsing options and printing), then notebooks
@@ -401,6 +405,11 @@ The work is split into small phases, tackled one at a time. Each phase ends
 with its tests, its documentation and, for every new model, a walk-forward
 evaluation against the bookmakers on the test seasons (2015-16 onwards).
 
+The tables follow the order of the work, not that of the numbers. Phases 12 to
+15 were moved ahead of phases 9 to 11, so that the forecasts of the season in
+progress could be written down before its matches are played. The numbers
+stayed the same, because branches, pull requests and documents use them.
+
 **Foundations**
 
 | Phase | Content | Status |
@@ -420,23 +429,28 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | 8. Expected goals | Ratings fitted on xG as well as goals, and the best mix of the two, falling back on shots on target where xG is missing ([docs/xg.md](docs/xg.md)) | ✅ Done |
 | Model review | Every score recomputed independently, new ideas tried on four other leagues, two new models and a fairer benchmark ([docs/review.md](docs/review.md)) | ✅ Done |
 | Player information | What line-ups, absences and market values are worth, and a free source for the current season ([docs/players.md](docs/players.md)) | ✅ Done |
-| 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | Planned |
-| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting), with careful tuning | Planned |
-| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
 
-**Season simulation**
+**The season in progress**
 
 | Phase | Content | Status |
 |---|---|---|
 | 12. Fixtures | The full fixture list of the current season, validated, and the forecasts of the next round with `seriea predict` ([docs/fixtures.md](docs/fixtures.md)) | ✅ Done |
-| 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
-| 14. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
+| 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, top four and relegation chances ([docs/simulation.md](docs/simulation.md)) | ✅ Done |
+| 14. Simulation backtest | Were past simulations right? Yes: half the error of the table alone, and probabilities that happen as often as they say | ✅ Done |
+| 15. Command line | `seriea predict` and `seriea simulate` | ✅ Done, with phases 12 and 13 |
+
+**Combining what we know (next)**
+
+| Phase | Content | Status |
+|---|---|---|
+| 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | ⏭️ Next |
+| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting). Settings are chosen on other leagues and on Serie A up to 2014-15, the rule for accepting it is written in advance, and recent Serie A is used once | Planned |
+| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
 
 **Interfaces**
 
 | Phase | Content | Status |
 |---|---|---|
-| 15. Command line | `seriea simulate` for the season, tidy output (`seriea predict` came with phase 12) | Planned |
 | 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
 | 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
 | 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
@@ -490,14 +504,17 @@ results led to four adjustments:
 - **A realistic target.** The bookmakers are 0.006 of RPS ahead, in every
   season. Beating them is not a credible goal; closing a good part of the gap
   with well-calibrated probabilities, which is what the season simulation
-  needs, is.
+  needs, is. *Later: the past-odds model brought the gap down to 0.0015.*
 - **A ceiling for the player data.** Phase 7.4 measured what the news of the
   last days before a match is worth: the closing odds beat those of two or
   three days before by 0.0005 to 0.0008 of RPS. Line-ups and injuries can
   close at most that part of the gap; the rest of the market's edge is a
   better reading of the teams, there days before. *Phase 7.5 found no free
   line-ups to try, and the summer transfers, the only player information
-  free for every season, did not help.*
+  free for every season, did not help. Later a free source of line-ups was
+  found: read in the squads announced an hour before kick-off, the missing
+  regulars improve every forecast, the closing odds included
+  ([docs/players.md](docs/players.md)).*
 
 ## Project layout
 
@@ -508,6 +525,8 @@ src/seriea/
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
 ├── forecasts.py      the shape of a forecast: home/draw/away probabilities
+├── record.py         the forecasts made, written down before the matches
+├── upcoming.py       the next round and its forecasts
 ├── recency.py        time-decay weights: recent matches count more
 ├── data/
 │   ├── http.py           the only way the project talks to the internet
@@ -521,6 +540,7 @@ src/seriea/
 │   ├── wikipedia.py      reading match boxes out of Wikipedia's articles
 │   ├── cups.py           the clubs' matches in the European cups and the Coppa Italia
 │   ├── squads.py         who each club let go and signed in the summer, and their goals
+│   ├── fixtures.py       the matches still to be played, and their odds
 │   ├── highlightly.py    the line-ups of the current season, with the user's own key
 │   ├── lineups.py        the table of line-ups and minutes
 │   └── summary.py        overviews for the CLI and notebooks
@@ -534,6 +554,10 @@ src/seriea/
 │   └── weather.py        rain, heat and wind
 ├── ratings/
 │   └── elo.py            Elo ratings computed from the results
+├── simulation/
+│   ├── rules.py          the final table, with Serie A's tie-breaks
+│   ├── season.py         thousands of possible endings of the season
+│   └── backtest.py       were past simulations right?
 ├── evaluation/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface

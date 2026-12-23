@@ -29,6 +29,19 @@ def no_saved_lineups(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "load_lineups", missing)
 
 
+@pytest.fixture(autouse=True)
+def recorded(monkeypatch: pytest.MonkeyPatch) -> list[pd.DataFrame]:
+    """The forecasts the commands record, kept here: the real record must not see made-up ones."""
+    kept: list[pd.DataFrame] = []
+
+    def keep(forecast: pd.DataFrame, made_at: pd.Timestamp) -> int:
+        kept.append(forecast)
+        return len(forecast)
+
+    monkeypatch.setattr(cli, "record_forecasts", keep)
+    return kept
+
+
 def test_evaluate_prints_the_comparison(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -89,8 +102,10 @@ def _coming_matches(monkeypatch: pytest.MonkeyPatch, odds: bool = True) -> None:
     monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures.reset_index(drop=True))
 
 
-def test_predict_prints_the_next_round(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_predict_prints_and_records_the_next_round(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recorded: list[pd.DataFrame],
 ) -> None:
     """``seriea predict`` shows every match, our forecast, the bookmakers' and the credit."""
     _coming_matches(monkeypatch)
@@ -102,6 +117,8 @@ def test_predict_prints_the_next_round(
     assert "bookmakers" in output
     assert output.count("%") >= 12
     assert "Football-Data.org" in output  # its terms ask for the credit
+    assert [len(forecast) for forecast in recorded] == [2]
+    assert "2 forecasts recorded" in output
 
 
 def test_predict_says_what_is_not_known_yet(
@@ -140,6 +157,49 @@ def test_predict_without_fixtures_says_what_to_do(
     monkeypatch.setattr(cli, "load_fixtures", missing)
     assert cli.main(["predict"]) == 1
     assert "FOOTBALL_DATA_ORG_KEY" in caplog.text
+
+
+def test_simulate_prints_the_season(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea simulate`` shows every team's chances, and the credit for the fixtures."""
+    league = synthetic_league(seasons=3)
+    season = league[league["season"] == "2012-13"]
+    fixtures = season[["season", "home_team", "away_team"]].assign(
+        round=1, kickoff=season["date"].dt.tz_localize("UTC"), finished=False, confirmed=True
+    )
+    monkeypatch.setattr(cli, "load_matches", lambda: league.iloc[:-10])
+    monkeypatch.setattr(cli, "load_fixtures", lambda: fixtures)
+
+    assert cli.main(["simulate", "--simulations", "200"]) == 0
+
+    output = capsys.readouterr().out
+    assert "10 matches still to be played, 200 simulated seasons" in output
+    for expected in ("title", "top 4", "relegation", "Team F", "Football-Data.org"):
+        assert expected in output
+
+
+def test_evaluate_simulation_prints_scores_and_calibration(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea evaluate-simulation`` says how past simulations would have done."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    arguments = ["evaluate-simulation", "--from", "2012-13", "--simulations", "100"]
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    for expected in ("past-odds", "points only", "crps", "inside_80", "observed"):
+        assert expected in output
+
+
+def test_tune_drift_ranks_the_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea tune-drift`` tries every value on the seasons asked for."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    arguments = ["tune-drift", "--from", "2012-13", "--to", "2012-13", "--simulations", "50"]
+    assert cli.main(arguments) == 0
+    output = capsys.readouterr().out
+    assert "drift" in output and "inside_80" in output
 
 
 def test_import_lineups_reports_what_it_read(
