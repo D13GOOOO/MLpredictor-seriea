@@ -30,6 +30,7 @@ pip install --no-deps -e .
 seriea update            # every Serie A season since 1993-94, the weather and the cup matches
                          # (about 20 minutes the first time, a minute afterwards)
 seriea info              # season-by-season overview of what was downloaded
+seriea predict           # forecast the next round (needs a free key, see below)
 seriea ratings           # current Elo ratings of the teams
 seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
 seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
@@ -45,7 +46,16 @@ seriea select-context    # which context features (rest, standings, travel, weat
 seriea tune-market       # does the model add anything to the bookmakers' odds?
 ```
 
-The line-ups of the current season are optional. They need a free key of your
+Two free keys, kept in environment variables, unlock the season in progress:
+
+- `FOOTBALL_DATA_ORG_KEY`, from [football-data.org](https://www.football-data.org/client/register),
+  for the fixture list, without which `seriea predict` has nothing to forecast
+  ([docs/fixtures.md](docs/fixtures.md));
+- `HIGHLIGHTLY_KEY`, for the line-ups, which make the forecasts a little
+  better. An hour before kick-off, `seriea predict --squads` also reads the
+  squads just announced.
+
+The line-ups are optional. They need a free key of your
 own from [Highlightly](https://highlightly.net/football-api/), in the
 `HIGHLIGHTLY_KEY` environment variable; the free plan allows 100 requests a
 day, so the first times run `seriea update` on a few days in a row.
@@ -74,7 +84,7 @@ flowchart TB
         direction LR
         FD["football-data.co.uk<br/>results · match stats · odds"]
         IA["Internet Archive<br/>archived Understat xG"]
-        FX["Fixture list<br/>phase 12"]
+        FX["football-data.org<br/>fixture list<br/>Highlightly<br/>line-ups"]
         WD["Wikidata · Open-Meteo · Wikipedia<br/>stadiums · weather<br/>cup matches · transfers"]
         FD ~~~ IA ~~~ WD ~~~ FX
     end
@@ -121,7 +131,7 @@ flowchart TB
         WF ~~~ SC ~~~ TUNE
     end
 
-    subgraph SIM["⑥ Season simulation · phases 12–14"]
+    subgraph SIM["⑥ Season simulation · phases 13–14"]
         direction LR
         MC["Monte Carlo<br/>sampled scores · tie-breaks"]
         TAB["Title · Europe ·<br/>relegation odds"]
@@ -154,9 +164,9 @@ flowchart TB
     classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
-    class FD,IA,WD,K3 source
+    class FD,IA,WD,FX,K3 source
     class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,CLI,K1 done
-    class FX,FT,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class FT,ML,ENS,MC,TAB,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -176,7 +186,9 @@ interfaces nothing about how a model is fitted.
 1. **External sources.** [football-data.co.uk](https://www.football-data.co.uk/)
    for results, match statistics and odds since 1993-94; the
    [Internet Archive](https://web.archive.org/) for the xG of Understat,
-   which went offline in 2026; later, a source for the fixture list.
+   which went offline in 2026; [football-data.org](https://www.football-data.org/)
+   for the fixture list and [Highlightly](https://highlightly.net/) for the
+   line-ups of the current season.
 2. **Data layer** (`seriea.data`), a small *ETL pipeline*.
    **Extract:** one HTTP client is the only code allowed to touch the
    network: HTTPS only, an allowlist of hosts, timeouts, a cap on response
@@ -416,7 +428,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 
 | Phase | Content | Status |
 |---|---|---|
-| 12. Fixtures | A reliable source for the full fixture list of the current season, validated and cached | Planned |
+| 12. Fixtures | The full fixture list of the current season, validated, and the forecasts of the next round with `seriea predict` ([docs/fixtures.md](docs/fixtures.md)) | ✅ Done |
 | 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
 | 14. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
 
@@ -424,7 +436,7 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 
 | Phase | Content | Status |
 |---|---|---|
-| 15. Command line | `seriea predict` for the next matches, `seriea simulate` for the season, tidy output | Planned |
+| 15. Command line | `seriea simulate` for the season, tidy output (`seriea predict` came with phase 12) | Planned |
 | 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
 | 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
 | 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
@@ -666,6 +678,8 @@ are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md
   season, the league scorers and the summer transfers since 2004-05. Wikipedia's text is
   licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
   the project takes only facts from it.
+- [football-data.org](https://www.football-data.org/): the fixture list of the
+  current season. Football data provided by the Football-Data.org API.
 - [Highlightly](https://highlightly.net/): the line-ups of the current season,
   with each user's own free key. Its terms do not allow passing the data on, so
   none of it is in this repository.

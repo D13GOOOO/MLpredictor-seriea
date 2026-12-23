@@ -324,6 +324,6 @@ With today's squads past-odds is 0.0006 ± 0.0005 from the early odds: about
 one standard error. The comparison is not even, though: the early odds were
 set days before, without the squads.
 
-The line-ups of matches still to be played are not downloaded yet: `seriea
-update` asks only for finished matches. That belongs to the phase that will
-forecast the next round.
+`seriea update` downloads the line-ups of finished matches only. Those of the
+matches about to start are read by `seriea predict --squads`
+([fixtures.md](fixtures.md)).
