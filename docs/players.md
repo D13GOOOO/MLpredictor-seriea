@@ -201,3 +201,52 @@ gains are 0.00016 ± 0.00014 and 0.00032 ± 0.00018: past-odds goes from 0.18975
 to 0.1896 and two-speed from 0.1933 to 0.1930. The matches of 2026-27 are not
 part of them: their line-ups were downloaded after this test, and are left
 to the check with the sealed matches.
+
+# The official squads, an hour before
+
+The line-ups are published about an hour before kick-off. They cannot serve a
+forecast made days before, but they can serve a second one, made at the last
+moment.
+
+## What was tried
+
+On the development leagues, 17,085 matches, with weights learned from earlier
+seasons only. Every value is home minus away, over the last 10 league matches
+as before:
+
+| Value | Gain over past-odds | over two-speed | over the early odds | over the closing odds |
+|---|---|---|---|---|
+| regulars missing from the last squad (in use) | 0.00016 ± 0.00008 | 0.00030 ± 0.00011 | 0.00009 ± 0.00006 | 0.00006 ± 0.00006 |
+| **regulars missing from today's squad** | **0.00076 ± 0.00014** | **0.00082 ± 0.00015** | **0.00034 ± 0.00009** | **0.00012 ± 0.00004** |
+| minutes of today's eleven starters | 0.00046 ± 0.00011 | 0.00044 ± 0.00010 | 0.00015 ± 0.00006 | 0.00001 ± 0.00002 |
+| both of the last two | 0.00077 ± 0.00014 | 0.00080 ± 0.00015 | 0.00032 ± 0.00009 | 0.00009 ± 0.00005 |
+| the same with market values | 0.00089 ± 0.00016 | 0.00097 ± 0.00016 | 0.00040 ± 0.00010 | 0.00014 ± 0.00005 |
+
+One number does all the work: who is not even on the bench. Who starts adds
+nothing to it, nor do a second-choice goalkeeper or the usual rotation of a
+side. Market values add a little, not clearly, and we do not have them for
+the current season.
+
+## The test, fixed in advance
+
+Written before this value was compared with any result of the six
+confirmation leagues, or of Serie A from 2015-16.
+
+- **The value:** the share of the minutes of a side's last 10 league matches
+  of the season (at least 4) played by those who are not in **today's**
+  squad, bench included. Unknown if today's squad or the last one has fewer
+  than 14 players.
+- **The weights:** past-odds −1.42, two-speed −1.45, early odds −0.94, closing
+  odds −0.56. This correction replaces the one with the last squad, it is
+  not added to it.
+- **Step 1, the six leagues** (the Netherlands, Portugal, Belgium, Turkey,
+  Scotland, Greece): against the early odds, the closing odds and a past-odds
+  model fitted there with the same settings. Confirmed, for each of the
+  three, if the frozen weight improves the RPS by at least one standard error
+  and the weight fitted there is negative by at least two.
+- **Step 2, Serie A** 2015-16 to 2025-26, once, only if past-odds is confirmed
+  in step 1. The rule for past-odds and two-speed is the table above: enters,
+  uncertain, dropped. Expected gains: 0.0008 with a standard error of about
+  0.0003.
+- **The closing odds** already know the line-ups. We will say that this value
+  adds to them only if both steps give a gain of at least one standard error.
