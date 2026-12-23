@@ -68,6 +68,11 @@ def test_evaluate_adds_the_missing_regulars_when_there_are_line_ups(
     output = capsys.readouterr().out
     assert "past-odds + absences" in output
     assert "two-speed + absences" in output
+    # The forecasts of the last hour are a table apart, bookmakers included.
+    last_hour = output.split("An hour before kick-off")[1]
+    for expected in ("past-odds + squads", "two-speed + squads", "bookmakers (avg) + squads"):
+        assert expected in last_hour
+    assert "+ squads" not in output.split("An hour before kick-off")[0]
 
 
 def test_import_lineups_reports_what_it_read(

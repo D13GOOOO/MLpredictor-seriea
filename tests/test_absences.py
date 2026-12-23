@@ -8,8 +8,9 @@ import pytest
 
 from seriea.context.absences import add_absences
 from seriea.evaluation.backtest import walk_forward
-from seriea.models.absences import ABSENCE_WEIGHTS, AbsencesModel
+from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.baselines import FrequencyModel
+from seriea.models.bookmakers import BookmakerModel
 from seriea.models.past_odds import PastOddsModel
 from seriea.models.two_speed import TwoSpeedModel
 from seriea.seasons import Season
@@ -115,6 +116,60 @@ def test_missing_regulars_lower_a_side_s_chances() -> None:
     assert model.name == "frequencies + absences"
 
 
+def test_today_s_squad_is_compared_with_the_recent_minutes() -> None:
+    """Two regulars left out of the sixth match count at once, not from the seventh on."""
+    matches = synthetic_league(seasons=1)
+    table = add_absences(matches, _lineups(matches, {("Team A", 5): 2}), squad="today")
+
+    assert np.isnan(_value(matches, table, "Team A", 3))
+    assert _value(matches, table, "Team A", 4) == 0.0
+    assert _value(matches, table, "Team A", 5) == pytest.approx(2 / 11)
+    assert _value(matches, table, "Team A", 6) == 0.0
+
+
+def test_today_s_minutes_and_result_are_not_used() -> None:
+    """From the match itself only the list of the squad may be read, never what happened."""
+    matches = synthetic_league(seasons=1)
+    lineups = _lineups(matches, {("Team A", 5): 2})
+    full = add_absences(matches, lineups, squad="today")
+    for cut in (18, 25):
+        match = matches.iloc[cut]
+        rewritten = matches.iloc[: cut + 1].copy()
+        rewritten.loc[match.name, ["home_goals", "away_goals"]] = [9, 0]
+        same = (lineups["home_team"] == match["home_team"]) & (
+            lineups["away_team"] == match["away_team"]
+        )
+        changed = lineups.copy()
+        changed.loc[same, "minutes"] = np.arange(same.sum(), dtype=float)
+        again = add_absences(rewritten, changed, squad="today")
+        columns = ["home_missing", "away_missing"]
+        pd.testing.assert_series_equal(again.iloc[cut][columns], full.iloc[cut][columns])
+
+
+def test_an_unknown_kind_of_squad_is_refused() -> None:
+    """Only the two tested definitions exist."""
+    matches = synthetic_league(seasons=1)
+    with pytest.raises(ValueError, match="squad"):
+        add_absences(matches, _lineups(matches, {}), squad="tomorrow")
+
+
+def test_the_model_says_which_squads_it_uses() -> None:
+    """A forecast of the last hour must never be mistaken for one made days before."""
+    matches = synthetic_league(seasons=2)
+    lineups = _lineups(matches, {("Team A", 6): 2})
+    model = AbsencesModel(FrequencyModel(), weight=-1.4, lineups=lineups, squad="today")
+    assert model.name == "frequencies + squads"
+    pd.testing.assert_frame_equal(
+        model.add_features(matches), add_absences(matches, lineups, squad="today")
+    )
+
+
 def test_the_weights_are_the_ones_fixed_in_advance() -> None:
     """Changing them would need a new test on matches never seen (docs/players.md)."""
     assert {PastOddsModel.name: -0.80, TwoSpeedModel.name: -1.04} == ABSENCE_WEIGHTS
+    assert {
+        PastOddsModel.name: -1.42,
+        TwoSpeedModel.name: -1.45,
+        BookmakerModel("avg").name: -0.94,
+        BookmakerModel("avg_close").name: -0.56,
+    } == SQUAD_WEIGHTS
