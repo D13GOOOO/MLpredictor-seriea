@@ -5,6 +5,8 @@ function is replaced by one returning the made-up league of
 ``tests/helpers.py``, so the tests need neither downloads nor saved files.
 """
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -15,6 +17,16 @@ from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.poisson import PoissonModel
 from tests.helpers import synthetic_league, synthetic_stadiums
+
+
+@pytest.fixture(autouse=True)
+def no_saved_lineups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests must not depend on the line-ups saved on this computer."""
+
+    def missing() -> pd.DataFrame:
+        raise FileNotFoundError("no line-ups")
+
+    monkeypatch.setattr(cli, "load_lineups", missing)
 
 
 def test_evaluate_prints_the_comparison(
@@ -41,6 +53,42 @@ def test_evaluate_prints_the_comparison(
     # The model + market track comes last, in a section of its own.
     market = output.split("Model + market track")[1]
     assert "market goals (avg)" in market
+
+
+def test_evaluate_adds_the_missing_regulars_when_there_are_line_ups(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With a table of line-ups the two best models appear corrected for the absences too."""
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=3))
+    empty = pd.DataFrame(columns=["season", "home_team", "away_team", "team", "player", "minutes"])
+    monkeypatch.setattr(cli, "load_lineups", lambda: empty)
+
+    assert cli.main(["evaluate", "--from", "2012-13"]) == 0
+
+    output = capsys.readouterr().out
+    assert "past-odds + absences" in output
+    assert "two-speed + absences" in output
+
+
+def test_import_lineups_reports_what_it_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """``seriea import-lineups`` hands the folder over and says how many matches it found."""
+    table = pd.DataFrame(
+        {"season": ["2015-16"] * 2, "home_team": ["Roma"] * 2, "away_team": "Pisa"}
+    )
+    folders = []
+
+    def fake_import(folder: Path) -> pd.DataFrame:
+        folders.append(folder)
+        return table
+
+    monkeypatch.setattr(cli, "import_research_lineups", fake_import)
+
+    assert cli.main(["import-lineups", str(tmp_path)]) == 0
+
+    assert folders == [tmp_path]
+    assert "1 match" in capsys.readouterr().out
 
 
 def test_evaluate_reports_impossible_seasons_cleanly(

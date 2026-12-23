@@ -7,6 +7,7 @@ checks that it travels only in the request's header, never in an address.
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -37,7 +38,9 @@ def _side(name: str, first: int) -> dict[str, object]:
     }
 
 
-def _event(kind: str, time: str, team: str, player: int, other: int | None = None) -> dict:
+def _event(
+    kind: str, time: str, team: str, player: int, other: int | None = None
+) -> dict[str, Any]:
     return {
         "type": kind,
         "time": time,
@@ -57,7 +60,7 @@ EVENTS = [
 ]
 
 
-def _match(number: int, day: str, home: str, away: str, state: str = "Finished") -> dict:
+def _match(number: int, day: str, home: str, away: str, state: str = "Finished") -> dict[str, Any]:
     return {
         "id": number,
         "date": f"{day}T18:00:00.000Z",
@@ -69,10 +72,10 @@ def _match(number: int, day: str, home: str, away: str, state: str = "Finished")
 
 def _client(responses: dict[str, FakeResponse]) -> tuple[HttpClient, FakeSession]:
     session = FakeSession(responses)
-    return HttpClient(session=session, min_interval=0), session
+    return HttpClient(session=session, min_interval=0), session  # type: ignore[arg-type]
 
 
-def _api(*matches: dict) -> dict[str, FakeResponse]:
+def _api(*matches: dict[str, Any]) -> dict[str, FakeResponse]:
     """An API with these matches, all with the same line-ups and events."""
     listing = {"data": list(matches), "pagination": {"totalCount": len(matches)}}
     answers = {highlightly.matches_url(SEASON): FakeResponse(200, json.dumps(listing).encode())}

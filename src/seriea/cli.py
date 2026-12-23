@@ -23,6 +23,7 @@ Examples::
     seriea tune-xg-forward            # the same on the real xG, choosing again before every season
     seriea select-context             # which context features clearly help, on past seasons
     seriea tune-market                # does the model add anything to the bookmakers' odds?
+    seriea import-lineups FOLDER      # past line-ups, from a dataset you downloaded (research)
     seriea -v update                  # same as update, with detailed log messages
 
 Each sub-command (``update``, ``info``, ``evaluate``...) is handled by a ``cmd_*`` function that
@@ -34,17 +35,27 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 
 import pandas as pd
 
 from seriea import __version__
 from seriea.context import CONTEXT_GROUPS, add_context
+from seriea.context.absences import add_absences
 from seriea.data import load_matches, update_matches
 from seriea.data.cups import FIRST_SEASON as FIRST_CUP_SEASON
 from seriea.data.cups import load_cup_matches, update_cup_matches
 from seriea.data.football_data import FIRST_SEASON, DataFormatError
 from seriea.data.http import DownloadError
+from seriea.data.lineups import (
+    KEY_VARIABLE,
+    MATCH_COLUMNS,
+    import_research_lineups,
+    load_lineups,
+    update_lineups,
+)
 from seriea.data.squads import FIRST_SEASON as FIRST_SQUAD_SEASON
 from seriea.data.squads import load_squads, update_squads
 from seriea.data.summary import season_overview
@@ -86,6 +97,7 @@ from seriea.evaluation.tuning import (
     tune_expected_goals,
     tune_poisson,
 )
+from seriea.models.absences import ABSENCE_WEIGHTS, AbsencesModel
 from seriea.models.baselines import FrequencyModel, UniformModel
 from seriea.models.bookmakers import (
     ODDS_SOURCES,
@@ -146,6 +158,10 @@ def cmd_update(args: argparse.Namespace) -> int:
     the running season afterwards. Last, the summer squad changes of every
     club (see :mod:`seriea.data.squads`), from Italian Wikipedia: twenty
     articles a season, about ten minutes the first time.
+
+    If the ``HIGHLIGHTLY_KEY`` environment variable holds a key, the line-ups
+    of the current season follow (see :mod:`seriea.data.lineups`), as many as
+    a day's free quota allows: the first times, run it on a few days in a row.
     """
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
@@ -160,6 +176,31 @@ def cmd_update(args: argparse.Namespace) -> int:
     squad_seasons = Season.span(first_squads, args.last or Season.current())
     squads = update_squads(squad_seasons, matches=matches, refresh=args.refresh)
     print(f"OK: summer squad changes of {len(squads)} club-seasons.")
+    key = os.environ.get(KEY_VARIABLE, "").strip()
+    if key:
+        season = Season.current()
+        lineups = update_lineups(season, key)
+        found = _count_matches(lineups[lineups["season"] == str(season)])
+        print(f"OK: line-ups of {found} matches of {season}.")
+    else:
+        print(f"SKIPPED: line-ups of the current season ({KEY_VARIABLE} is not set).")
+    return 0
+
+
+def _count_matches(lineups: pd.DataFrame) -> int:
+    """How many matches a table of line-ups covers."""
+    return len(lineups[list(MATCH_COLUMNS)].drop_duplicates())
+
+
+def cmd_import_lineups(args: argparse.Namespace) -> int:
+    """``seriea import-lineups``: read the past line-ups from the research dataset.
+
+    The dataset (``transfermarkt-datasets``, CC0) is only used to evaluate the
+    correction for the missing regulars on past seasons; ``docs/players.md``
+    says where to download its files.
+    """
+    count = _count_matches(import_research_lineups(args.folder))
+    print(f"OK: line-ups of {count} {'match' if count == 1 else 'matches'}.")
     return 0
 
 
@@ -254,6 +295,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         },
         bookmakers.name: walk_forward(matches, bookmakers, seasons),
     }
+    forecasts.update(_absence_forecasts(tables, goals_models, seasons))
 
     common = common_matches(forecasts)
     print(
@@ -278,6 +320,30 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_over_under(over, matches))
     _evaluate_market_track(matches, seasons, args.odds)
     return 0
+
+
+def _absence_forecasts(
+    tables: Mapping[str, pd.DataFrame], models: Sequence[Model], seasons: Sequence[Season]
+) -> dict[str, pd.DataFrame]:
+    """The best models corrected for the missing regulars, if there are line-ups.
+
+    Args:
+        tables: The match table with the features of each model, by its name.
+        models: The goals models; those without a tested weight are left out.
+        seasons: The seasons to forecast.
+    """
+    try:
+        lineups = load_lineups()
+    except FileNotFoundError:
+        print("No line-ups: the correction for the missing regulars is not evaluated.\n")
+        return {}
+    forecasts = {}
+    for base in models:
+        if base.name in ABSENCE_WEIGHTS:
+            model = AbsencesModel(base, ABSENCE_WEIGHTS[base.name], lineups)
+            table = add_absences(tables[base.name], lineups)
+            forecasts[model.name] = walk_forward(table, Prepared(model), seasons)
+    return forecasts
 
 
 def _evaluate_market_track(matches: pd.DataFrame, seasons: Sequence[Season], odds: str) -> None:
@@ -559,6 +625,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="which bookmaker odds to compare with (default: avg)",
     )
     evaluate.set_defaults(handler=cmd_evaluate)
+
+    lineups = commands.add_parser(
+        "import-lineups", help="read the past line-ups from the research dataset"
+    )
+    lineups.add_argument("folder", type=Path, help="the folder with the dataset's files")
+    lineups.set_defaults(handler=cmd_import_lineups)
 
     # The tuning and selection commands take the same options.
     tuning_commands = (

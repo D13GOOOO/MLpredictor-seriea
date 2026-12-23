@@ -24,16 +24,17 @@ def _lineups(matches: pd.DataFrame, missing: dict[tuple[str, int], int]) -> pd.D
     """
     rows = []
     played: dict[tuple[str, str], int] = {}
-    for match in matches.itertuples():
-        for team in (match.home_team, match.away_team):
-            number = played.get((match.season, team), 0)
-            played[match.season, team] = number + 1
+    columns = [matches[name].astype(str) for name in ("season", "home_team", "away_team")]
+    for season, home, away in zip(*columns, strict=True):
+        for team in (home, away):
+            number = played.get((season, team), 0)
+            played[season, team] = number + 1
             out = missing.get((team, number), 0)
             rows += [
                 {
-                    "season": match.season,
-                    "home_team": match.home_team,
-                    "away_team": match.away_team,
+                    "season": season,
+                    "home_team": home,
+                    "away_team": away,
                     "team": team,
                     "player": f"{team}{player}",
                     "minutes": 90.0 if player < 11 else 0.0,
@@ -82,7 +83,7 @@ def test_the_value_needs_the_last_line_up() -> None:
 def test_the_value_does_not_look_ahead() -> None:
     """Neither later matches nor the match's own line-up change it."""
     matches = synthetic_league(seasons=2)
-    lineups = _lineups(matches, {("Team A", 4): 3, ("Team B", 7): 2})
+    lineups = _lineups(matches, {("Team A", 4): 2, ("Team B", 7): 1})
     full = add_absences(matches, lineups)
     for cut in (12, 20, 45):
         pd.testing.assert_frame_equal(add_absences(matches.iloc[:cut], lineups), full.iloc[:cut])
@@ -95,7 +96,7 @@ def test_the_value_does_not_look_ahead() -> None:
 def test_missing_regulars_lower_a_side_s_chances() -> None:
     """The correction is exactly the documented formula, and nothing where the value is unknown."""
     matches = synthetic_league(seasons=2)
-    lineups = _lineups(matches, {("Team A", number): 4 for number in range(4, 10)})
+    lineups = _lineups(matches, {("Team A", number): 2 for number in range(4, 10)})
     model = AbsencesModel(FrequencyModel(), weight=-0.8, lineups=lineups)
 
     before = walk_forward(matches, FrequencyModel(), [Season(2011)])
@@ -116,4 +117,4 @@ def test_missing_regulars_lower_a_side_s_chances() -> None:
 
 def test_the_weights_are_the_ones_fixed_in_advance() -> None:
     """Changing them would need a new test on matches never seen (docs/players.md)."""
-    assert ABSENCE_WEIGHTS == {PastOddsModel.name: -0.80, TwoSpeedModel.name: -1.04}
+    assert {PastOddsModel.name: -0.80, TwoSpeedModel.name: -1.04} == ABSENCE_WEIGHTS
