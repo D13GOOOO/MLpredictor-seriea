@@ -91,6 +91,35 @@ track's default share is therefore 0 (`DEFAULT_WEIGHT`), and `seriea
 evaluate` reports it apart, on the test seasons, as the market's expected
 goals (table above).
 
+### The same question for the two newest models
+
+*Added on 23 December 2026.* Dixon–Coles was the best model when the table
+above was made. The model review ([review.md](review.md)) added two better
+ones, so the question was asked again, on the review's 34,426 development
+matches (four other leagues, and Serie A up to 2014-15). Here the
+probabilities are mixed directly, on a logarithmic scale, with the margin
+removed by a power. The early odds alone score 0.19699:
+
+| Model's share | two-speed | past-odds |
+|---|---|---|
+| 0.05 | −0.00003 ± 0.00001 | 0.00000 ± 0.00001 |
+| 0.10 | −0.00006 ± 0.00002 | −0.00001 ± 0.00002 |
+| 0.20 | −0.00018 ± 0.00004 | −0.00005 ± 0.00003 |
+| 0.30 | −0.00036 ± 0.00007 | −0.00011 ± 0.00005 |
+
+**The answer is still no.** Nor did any of these help:
+
+- learning the best shares, season by season, from the earlier seasons;
+- the closing odds in place of the early ones (every share is worse);
+- looking apart at the first and last rounds, midweek matches, promoted
+  teams, clear favourites, balanced matches, or each league: no share is
+  clearly different from zero.
+
+The best share for past-odds is 0.04 ± 0.06, for two-speed −0.05 ± 0.04: both
+are nothing, within the error. No share passed on the development matches, so
+the test seasons were not used. What could still beat the odds is information
+that is in none of these models, not another way of reading past results.
+
 ## 3. What the late news is worth
 
 The closing odds contain everything known at kick-off: line-ups, injuries,
