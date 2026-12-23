@@ -225,6 +225,21 @@ both of the best models, narrowly (0.00019 ± 0.00016 for past-odds, 0.00037 ±
 0.00021 for two-speed, on the 3,735 matches where it is known). The whole
 story, cautions included, is in [players.md](players.md).
 
+**In the last hour**, once the squads are published, the same idea is worth
+much more. These forecasts are reported apart, because the early odds do not
+know the squads:
+
+| Model | RPS | With today's squads | Gain |
+|---|---|---|---|
+| bookmakers (avg), early | 0.1881 | 0.1876 | 0.0005 ± 0.0002 |
+| past-odds | 0.1897 | 0.1888 | 0.0010 ± 0.0003 |
+| two-speed | 0.1933 | 0.1920 | 0.0013 ± 0.0003 |
+| bookmakers (avg_close), from 2019-20 | 0.1905 | 0.1902 | 0.0003 ± 0.0001 |
+
+The last row is the first improvement of this project on the **closing** odds.
+It was confirmed on six leagues never used before, and holds against
+Pinnacle's too.
+
 ### The sealed final check
 
 Since phase 6, every evaluation and tuning command leaves out the matches

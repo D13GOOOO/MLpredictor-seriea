@@ -4,7 +4,12 @@ The model review ([review.md](review.md)) and the mix with the odds
 ([market.md](market.md)) say the same thing: nothing our models read in past
 results is missing from the bookmakers' prices. Beating them takes
 information of another kind. This page measures what information on **who
-plays** is worth, before looking for a source that could supply it every week.
+plays** is worth, and finds a source that can supply it every week.
+
+In short: the share of a side's regulars who are missing improves every
+forecast tried, the bookmakers' included. A little when it is read in the
+last squad, days before; much more when it is read in today's, an hour
+before kick-off, where it adds something even to the closing odds.
 
 ## The data, for research only
 
@@ -301,3 +306,24 @@ too little. It is the first time this project improves on the closing odds.
   in the prices, and nothing here is betting advice.
 - **It exists only in the last hour.** For a forecast made days before, the
   correction with the last squad remains.
+
+## All the test matches
+
+As `seriea evaluate` counts them, including those where the value is unknown
+and nothing changes. The package gives the same numbers as the separate
+script that ran the test:
+
+| Forecast | Matches | RPS | With today's squads | Gain |
+|---|---|---|---|---|
+| early odds | 4,329 | 0.1881 | **0.1876** | 0.00053 ± 0.00018 |
+| past-odds | 4,329 | 0.1897 | **0.1888** | 0.00101 ± 0.00027 |
+| two-speed | 4,329 | 0.1933 | **0.1920** | 0.00127 ± 0.00029 |
+| average closing odds (from 2019-20) | 2,810 | 0.1905 | **0.1902** | 0.00031 ± 0.00013 |
+
+With today's squads past-odds is 0.0006 ± 0.0005 from the early odds: about
+one standard error. The comparison is not even, though: the early odds were
+set days before, without the squads.
+
+The line-ups of matches still to be played are not downloaded yet: `seriea
+update` asks only for finished matches. That belongs to the phase that will
+forecast the next round.

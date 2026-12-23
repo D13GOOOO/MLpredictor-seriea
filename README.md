@@ -629,8 +629,15 @@ margin.
 The latest step looked for information the odds may miss. One was found: the
 share of its **regulars missing** from a side's last match. It adds a little
 even to the bookmakers' early odds (0.00012 ± 0.00007, on six leagues never
-used before), and corrects both of our best models. It is a tiny effect, far
-smaller than the bookmakers' margin ([docs/players.md](docs/players.md)).
+used before), and corrects both of our best models.
+
+Read in the squads published **an hour before kick-off**, the same number is
+worth much more: past-odds goes from 0.1897 to 0.1888, and even the
+bookmakers' **closing** odds, which already know the line-ups, improve by
+0.0003 ± 0.0001. It was fixed in advance, confirmed on six other leagues and
+checked for leaks. It improves the bookmakers' forecast and does not replace
+it, and it is far smaller than their margin
+([docs/players.md](docs/players.md)).
 
 The details
 are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
