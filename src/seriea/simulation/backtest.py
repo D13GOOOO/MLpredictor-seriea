@@ -221,7 +221,10 @@ def event_calibration(found: pd.DataFrame, bins: int = 5) -> pd.DataFrame:
         ]
     )
     edges = [number / bins for number in range(bins + 1)]
-    groups = events.groupby(pd.cut(events["p"], edges, include_lowest=True), observed=True)
+    names = [f"{low:.0%} to {high:.0%}" for low, high in zip(edges, edges[1:], strict=False)]
+    groups = events.groupby(
+        pd.cut(events["p"], edges, labels=names, include_lowest=True), observed=True
+    )
     table = groups.agg(count=("p", "size"), predicted=("p", "mean"), observed=("happened", "mean"))
     return table.rename_axis("probability")
 

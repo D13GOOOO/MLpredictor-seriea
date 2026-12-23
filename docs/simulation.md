@@ -51,3 +51,53 @@ six moments. It is accepted if:
 
 Whatever the result, the calibration of the title, top four and relegation
 probabilities is reported.
+
+## What the test said
+
+Run once, on 23 December 2026 (`seriea evaluate-simulation`): **accepted**.
+
+| | Past-odds simulation | Points only |
+|---|---|---|
+| Error on the final points (CRPS) | **3.42** | 6.77 |
+| Final points inside the 80% range | 83% | 55% |
+| Log loss: title | **0.069** | 0.097 |
+| Log loss: top four | **0.173** | 0.256 |
+| Log loss: relegation | **0.190** | 0.241 |
+
+Knowing the teams matters most early on, as it should:
+
+| Share of the season played | Error, simulation | Error, points only |
+|---|---|---|
+| 0% | 5.3 | 12.1 |
+| 13% | 4.6 | 10.1 |
+| 26% | 3.9 | 8.2 |
+| 50% | 3.1 | 5.6 |
+| 74% | 2.2 | 2.9 |
+| 87% | 1.5 | 1.7 |
+
+And the probabilities mean what they say. Title, top four and relegation
+together:
+
+| Probability given | Cases | Average forecast | Happened |
+|---|---|---|---|
+| 0 to 20% | 3,162 | 1.6% | 1.5% |
+| 20 to 40% | 254 | 29% | 30% |
+| 40 to 60% | 173 | 50% | 54% |
+| 60 to 80% | 127 | 69% | 66% |
+| 80 to 100% | 244 | 94% | 92% |
+
+The cases are not independent: the six moments of a season share its ending,
+and there are only eleven titles. The table shows no visible flaw; it does
+not prove there is none.
+
+## Limits
+
+- **Places, not cups.** The number of Champions League places changes with
+  Italy's European ranking, and the Coppa Italia moves the others.
+- **No points deductions**, past or future. On 23 December 2026 no team had
+  one: our points were those of the official table.
+- **Injuries and transfers** enter only through the odds of past matches, as
+  they appear in them, and through the random steps.
+- **The reference is easy to beat.** No free source keeps the bookmakers'
+  season-long odds of past years, so the simulation could not be compared
+  with them, as the forecasts of single matches are.

@@ -348,7 +348,8 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     print(_season_table(summary).to_string())
     print(
         "\nfinal points: the average, and the range that holds 80% of the simulated seasons.\n"
-        "The chances are about places in the table, as decided on the pitch."
+        "The chances are about places in the table, as decided on the pitch; "
+        '"-" means in no simulated season.'
     )
     _print_unknown_results(matches, fixtures)
     print(f"\n{CREDIT}. Odds: football-data.co.uk.")

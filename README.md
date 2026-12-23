@@ -31,6 +31,8 @@ seriea update            # every Serie A season since 1993-94, the weather and t
                          # (about 20 minutes the first time, a minute afterwards)
 seriea info              # season-by-season overview of what was downloaded
 seriea predict           # forecast the next round (needs a free key, see below)
+seriea simulate          # title, top four and relegation chances (same key)
+seriea evaluate-simulation  # were past simulations right?
 seriea ratings           # current Elo ratings of the teams
 seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
 seriea tune-elo          # search the best Elo settings on 2005-06 to 2014-15 (about a minute)
@@ -131,7 +133,7 @@ flowchart TB
         WF ~~~ SC ~~~ TUNE
     end
 
-    subgraph SIM["⑥ Season simulation · phases 13–14"]
+    subgraph SIM["⑥ Season simulation · seriea.simulation"]
         direction LR
         MC["Monte Carlo<br/>sampled scores · tie-breaks"]
         TAB["Title · Europe ·<br/>relegation odds"]
@@ -165,8 +167,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,CLI,K1 done
-    class FT,ML,ENS,MC,TAB,NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,K1 done
+    class FT,ML,ENS,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -244,10 +246,11 @@ interfaces nothing about how a model is fitted.
    score) and *calibration tables*; differences between models come with
    *paired standard errors*. Settings are chosen by *grid search* on tuning
    seasons kept apart from the test seasons.
-6. **Season simulation** (planned). A *Monte Carlo* simulation samples the
-   scores of the remaining matches from the goals models thousands of times,
+6. **Season simulation** (`seriea.simulation`). A *Monte Carlo* simulation
+   samples the scores of the remaining matches from the past-odds model
+   thousands of times, with strengths that follow a *random walk*,
    applies Serie A's tie-break rules, and counts how often each team wins the
-   title, reaches Europe or goes down. Like every model, it will be
+   title, reaches the top four or goes down. Like every model, it is
    backtested on past seasons.
 7. **Interfaces.** Thin layers over the core library: the `seriea` command
    (no logic of its own, only parsing options and printing), then notebooks
@@ -429,14 +432,14 @@ evaluation against the bookmakers on the test seasons (2015-16 onwards).
 | Phase | Content | Status |
 |---|---|---|
 | 12. Fixtures | The full fixture list of the current season, validated, and the forecasts of the next round with `seriea predict` ([docs/fixtures.md](docs/fixtures.md)) | ✅ Done |
-| 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, Champions League and relegation odds | Planned |
-| 14. Simulation backtest | Were past simulations right? Check their probabilities against how earlier seasons really ended | Planned |
+| 13. Monte Carlo simulation | Simulate the remaining matches thousands of times, with Serie A tie-break rules: title, top four and relegation chances ([docs/simulation.md](docs/simulation.md)) | ✅ Done |
+| 14. Simulation backtest | Were past simulations right? Yes: half the error of the table alone, and probabilities that happen as often as they say | ✅ Done |
 
 **Interfaces**
 
 | Phase | Content | Status |
 |---|---|---|
-| 15. Command line | `seriea simulate` for the season, tidy output (`seriea predict` came with phase 12) | Planned |
+| 15. Command line | `seriea predict` and `seriea simulate` | ✅ Done, with phases 12 and 13 |
 | 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
 | 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
 | 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
@@ -537,6 +540,10 @@ src/seriea/
 │   └── weather.py        rain, heat and wind
 ├── ratings/
 │   └── elo.py            Elo ratings computed from the results
+├── simulation/
+│   ├── rules.py          the final table, with Serie A's tie-breaks
+│   ├── season.py         thousands of possible endings of the season
+│   └── backtest.py       were past simulations right?
 ├── evaluation/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface

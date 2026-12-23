@@ -83,7 +83,8 @@ running the command again on Monday, after an update, closes the gap.
   early it publishes them is to be seen from 2 January 2027.
 - Only the next round is forecast. For matches months away the past-odds
   model would forget the odds it knows, whose weight halves every 12 days:
-  the simulation will have to use the strengths of today.
+  the season simulation starts from the strengths of today instead
+  ([simulation.md](simulation.md)).
 - The forecasts of the sealed matches, from 1 January 2027, are made but not
   scored: the final check stays closed (`src/seriea/evaluation/holdout.py`).
 - They are forecasts, not betting advice: the bookmakers remain slightly
