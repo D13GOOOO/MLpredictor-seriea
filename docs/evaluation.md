@@ -240,6 +240,15 @@ The last row is the first improvement of this project on the **closing** odds.
 It was confirmed on six leagues never used before, and holds against
 Pinnacle's too.
 
+### Phase 10: machine learning
+
+A regression on the feature table and gradient boosting were tried as
+corrections of past-odds, on other leagues only. The regression gained
+0.00016 ± 0.00007 where it was chosen and 0.00009 ± 0.00005 on six new leagues,
+short of the two standard errors asked. It was therefore never run on the test
+seasons, which are not spent. The whole story is in
+[learning.md](learning.md).
+
 ### The sealed final check
 
 Since phase 6, every evaluation and tuning command leaves out the matches

@@ -11,7 +11,8 @@ seriea features --check   # and verify that no feature looks ahead (a few minute
 ```
 
 No forecast has changed, and nothing here says that a feature is *useful*:
-that is a question for phase 10, whose rule must be written before looking.
+that was the question of phase 10, whose answer is in
+[learning.md](learning.md): almost none, once the past-odds model is known.
 
 ## What is in it
 
