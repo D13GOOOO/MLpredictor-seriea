@@ -8,6 +8,11 @@ information:
 - **ensembles**: two models that are wrong in different ways can be better
   together than either alone.
 
+**Outcome: both work.** Past-odds, calibrated, and two-speed mixed with Elo
+passed every step: chosen on ten leagues and Serie A's old seasons, confirmed
+on five second divisions never used before, and better on Serie A too. The
+plan below is as it was written before starting; the results follow it.
+
 ## The plan, fixed in advance
 
 Written on 25 December 2026, before any of the numbers below was computed.
@@ -194,3 +199,65 @@ five second divisions from 2006-07. Gains in log loss:
 in every league, and a better RPS too. The draws move in the right direction
 but not all the way: 29.1% observed, past-odds goes from 27.7% to 28.2%,
 two-speed from 28.0% to 28.4%.
+
+## What Serie A said
+
+Run once, on the 4,340 matches from 2015-16 to 20 December 2026:
+
+| | Log loss | Gain | RPS | Gain in RPS | Verdict |
+|---|---|---|---|---|---|
+| past-odds | 0.95374 | | 0.18985 | | |
+| **past-odds + calibration** | **0.95251** | **0.00123 ± 0.00047** (2.6 standard errors) | **0.18969** | 0.00016 ± 0.00008 | **enters the forecasts** |
+| two-speed | 0.96553 | | 0.19336 | | |
+| **two-speed + elo** | **0.96212** | **0.00340 ± 0.00101** (3.4) | **0.19263** | 0.00074 ± 0.00024 | **enters the forecasts** |
+
+The calibration is better in ten seasons of twelve, the mix with Elo in all
+twelve. The gains are more than twice those of the other leagues. Part of that is
+probably luck, and the shortage of draws in Serie A was known beforehand. The
+size to expect in the future is that of the 43,228 matches of the
+confirmation: 0.0004 and 0.0015.
+
+An earlier start of the script had stopped on a mistake in joining two
+tables, before any score was computed; the numbers above are the only ones
+seen.
+
+### The draws, before and after
+
+Share of draws on the 4,339 matches that also have the bookmakers' odds, by
+how far apart past-odds puts the two sides:
+
+| Distance between the sides | Matches | Observed | past-odds | calibrated | two-speed | with Elo | bookmakers |
+|---|---|---|---|---|---|---|---|
+| 0 to 0.5 (balanced) | 1,336 | 30.6% | 28.1% | 29.6% | 27.6% | 29.3% | 28.7% |
+| 0.5 to 1 | 1,150 | 29.0% | 26.5% | 27.2% | 26.4% | 27.2% | 26.7% |
+| 1 to 1.5 | 823 | 22.8% | 23.7% | 23.7% | 24.4% | 24.2% | 23.7% |
+| 1.5 to 2 | 553 | 19.0% | 20.2% | 19.7% | 21.6% | 20.5% | 19.6% |
+| over 2 (clear favourite) | 477 | 12.8% | 15.0% | 14.1% | 17.6% | 15.6% | 14.6% |
+| **All** | 4,339 | **25.2%** | 24.4% | 24.9% | 24.8% | 25.1% | 24.5% |
+
+Better in every row but one, where past-odds does not move, and still not
+all the way. The bookmakers' early odds show the same flaw. In a group of a
+thousand matches the observed share is uncertain by more than a point, so
+this is a hint and nothing more.
+
+## What changed in the code
+
+- `models/calibration.py` is new: a model corrected by five numbers and, with
+  a partner, mixed with a second one by two more. In the package it gives the
+  same probabilities as the study's own script, to the last digit.
+- `seriea predict` uses past-odds + calibration, with the correction for the
+  missing regulars on top. The package's version goes from 0.1.0 to **0.2.0**,
+  and the record of the forecasts writes it on every line, so those of the
+  old model can be told apart.
+- `seriea evaluate` compares both new models with the others.
+- **The season simulation does not change.** It draws scores, and this
+  calibration only corrects the probabilities of the three results.
+
+## What to take further
+
+- **Mixing is worth it only without the odds.** Elo adds to two-speed; neither
+  adds anything to past-odds.
+- **A lead, not a finding:** if the bookmakers' early odds also give balanced
+  matches too few draws, they could be calibrated in the same way. It would
+  need a rule written first and leagues that have not been looked at; the
+  English third and fourth divisions were left out here and are still unseen.

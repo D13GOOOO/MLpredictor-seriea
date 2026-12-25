@@ -101,3 +101,6 @@ not prove there is none.
 - **The reference is easy to beat.** No free source keeps the bookmakers'
   season-long odds of past years, so the simulation could not be compared
   with them, as the forecasts of single matches are.
+- **Draws a little too few.** The simulation draws scores from past-odds as it
+  is: the calibration of phase 11 ([ensembles.md](ensembles.md)) corrects the
+  probabilities of the three results, not the scores.

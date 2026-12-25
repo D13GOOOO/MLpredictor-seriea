@@ -242,4 +242,5 @@ gives a better answer would be cheating. In development, recalibration alone
 gained nothing in log loss either (0.00008 ± 0.00015). Phase 11 is about
 calibration, and can ask this question properly: with a rule of its own
 written first, and with **leagues not used yet** (the second divisions, for
-example), since these ten have now all been seen.
+example), since these ten have now all been seen. *Later: it did, and the
+correction of the draws passed ([ensembles.md](ensembles.md)).*

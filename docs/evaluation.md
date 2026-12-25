@@ -76,6 +76,8 @@ standard error. A gap smaller than about two standard errors could be chance.
 | `two-speed` | The expected goals model with two memories: long-run strengths (half-life of three years) as the starting point of the recent ones (six months). xG weighs 70% of the mix, shots on target 30%. | `models/two_speed.py` |
 | `past-odds` | The bookmakers' odds of matches **already played**, next to goals and chances. Never the odds of the match it forecasts, but its knowledge comes from the bookmakers: it is not a model of football data alone. | `models/past_odds.py` |
 | `past-odds + absences`, `two-speed + absences` | The two models above, corrected for the regulars missing from each side's last squad ([players.md](players.md)). They need the table of line-ups. | `models/absences.py` |
+| `past-odds + calibration` | Past-odds with its probabilities put right, the draws above all ([ensembles.md](ensembles.md)). The model behind `seriea predict`, with the correction for the absences on top. | `models/calibration.py` |
+| `two-speed + elo` | Two-speed mixed with Elo, and calibrated: the best on football data alone. | `models/calibration.py` |
 | `bookmakers` | The betting odds, with the bookmaker's margin removed by a power (see [review.md](review.md)). The benchmark to beat. | `models/bookmakers.py` |
 
 ## Results
@@ -84,35 +86,39 @@ Run them yourself with `seriea evaluate`.
 
 ### 2015-16 to 2026-27 (test seasons)
 
-The 4,329 matches with average pre-match odds (all of them except one in
-2021-22), up to 14 December 2026:
+The 4,339 matches with average pre-match odds (all of them except one in
+2021-22), up to 20 December 2026:
 
 | Model | Log loss | RPS | Brier | RPS gap from bookmakers |
 |---|---|---|---|---|
-| bookmakers (avg) | 0.9479 | **0.1881** | 0.5615 | — |
-| past-odds + absences | 0.9531 | 0.1896 | 0.5650 | +0.0014 ± 0.0005 |
-| past-odds | 0.9536 | 0.1897 | 0.5654 | +0.0016 ± 0.0005 |
-| two-speed + absences | 0.9644 | 0.1930 | 0.5725 | +0.0048 ± 0.0006 |
-| two-speed | 0.9655 | 0.1933 | 0.5732 | +0.0052 ± 0.0006 |
-| expected-goals | 0.9668 | 0.1937 | 0.5741 | +0.0056 ± 0.0007 |
-| dixon-coles | 0.9676 | 0.1940 | 0.5746 | +0.0059 ± 0.0007 |
-| elo | 0.9683 | 0.1944 | 0.5753 | +0.0063 ± 0.0008 |
-| poisson | 0.9735 | 0.1956 | 0.5782 | +0.0075 ± 0.0008 |
-| frequencies | 1.0774 | 0.2315 | 0.6523 | +0.0434 ± 0.0021 |
+| bookmakers (avg) | 0.9481 | **0.1882** | 0.5616 | — |
+| past-odds + calibration + absences | 0.9520 | 0.1895 | 0.5645 | +0.0013 ± 0.0005 |
+| past-odds + calibration | 0.9525 | 0.1897 | 0.5648 | +0.0014 ± 0.0005 |
+| past-odds + absences | 0.9532 | 0.1897 | 0.5651 | +0.0014 ± 0.0005 |
+| past-odds | 0.9537 | 0.1898 | 0.5655 | +0.0016 ± 0.0005 |
+| two-speed + elo + absences | 0.9612 | 0.1923 | 0.5706 | +0.0041 ± 0.0006 |
+| two-speed + elo | 0.9621 | 0.1926 | 0.5712 | +0.0044 ± 0.0006 |
+| two-speed + absences | 0.9645 | 0.1930 | 0.5725 | +0.0048 ± 0.0006 |
+| two-speed | 0.9655 | 0.1933 | 0.5732 | +0.0051 ± 0.0006 |
+| expected-goals | 0.9668 | 0.1938 | 0.5741 | +0.0055 ± 0.0007 |
+| dixon-coles | 0.9676 | 0.1941 | 0.5747 | +0.0058 ± 0.0007 |
+| elo | 0.9683 | 0.1944 | 0.5753 | +0.0062 ± 0.0008 |
+| poisson | 0.9736 | 0.1957 | 0.5783 | +0.0075 ± 0.0008 |
+| frequencies | 1.0775 | 0.2316 | 0.6524 | +0.0434 ± 0.0021 |
 | uniform | 1.0986 | 0.2357 | 0.6667 | +0.0475 ± 0.0022 |
 
 Up to phase 8 the margin was removed in proportion, which made the
-bookmakers look slightly worse (0.1885). The pages of the single phases keep
-the numbers of their time.
+bookmakers look slightly worse (0.1885). The pages of the single phases, and
+the sections below, keep the numbers of their time, on up to ten matches fewer.
 
 What this says:
 
 - **Elo captures most of what there is to know.** It closes about 86% of the
-  gap between the historical frequencies and the bookmakers (0.0434 → 0.0063
+  gap between the historical frequencies and the bookmakers (0.0434 → 0.0062
   in RPS).
 - **The bookmakers are still clearly better than any model of football data
-  alone.** The gap of the best one, two-speed, is eight standard errors, so it
-  is not luck, and the bookmakers beat Elo in *every one* of the twelve
+  alone.** The gap of the best one, two-speed + elo, is seven standard errors,
+  so it is not luck, and the bookmakers beat Elo in *every one* of the twelve
   seasons (`seriea evaluate` shows the season-by-season table). This is
   expected: they know about injuries, suspensions, rotation and
   transfers, while Elo only knows past results.
@@ -248,6 +254,16 @@ corrections of past-odds, on other leagues only. The regression gained
 short of the two standard errors asked. It was therefore never run on the test
 seasons, which are not spent. The whole story is in
 [learning.md](learning.md).
+
+### Phase 11: ensembles and calibration
+
+Correcting past-odds, whose draws were too few in balanced matches, and mixing
+two-speed with Elo both passed three tests: ten leagues where they were chosen,
+five second divisions never used before, and Serie A (log loss better by
+0.00123 ± 0.00047 and 0.00340 ± 0.00101, RPS by 0.00016 ± 0.00008 and 0.00074 ±
+0.00024). Here the log loss decided, because the RPS hardly sees the draws;
+the choice was made before the tests. The whole story is in
+[ensembles.md](ensembles.md).
 
 ### The sealed final check
 
