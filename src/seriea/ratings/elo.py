@@ -165,8 +165,13 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
     seasons = matches["season"].astype(str).tolist()
     home_teams = matches["home_team"].astype(str).tolist()
     away_teams = matches["away_team"].astype(str).tolist()
-    results = matches["result"].astype(str).tolist()
-    goal_differences = (matches["home_goals"] - matches["away_goals"]).astype(int).tolist()
+    # A match still to be played has no goals: its difference is NaN.
+    goal_differences = [
+        home - away
+        for home, away in zip(
+            matches["home_goals"].astype(float), matches["away_goals"].astype(float), strict=True
+        )
+    ]
 
     teams_by_season: dict[str, set[str]] = {}
     for season, home, away in zip(seasons, home_teams, away_teams, strict=True):
@@ -175,8 +180,8 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
     ratings: dict[str, float] = {}
     current_season = None
     home_before, away_before, expected = [], [], []
-    for season, home, away, result, goal_difference in zip(
-        seasons, home_teams, away_teams, results, goal_differences, strict=True
+    for season, home, away, goal_difference in zip(
+        seasons, home_teams, away_teams, goal_differences, strict=True
     ):
         if season != current_season:
             current_season = season
@@ -189,12 +194,14 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
         away_before.append(away_rating)
         expected.append(home_expected)
 
+        if math.isnan(goal_difference):
+            continue  # not played yet: there is nothing to learn from
         # Then learn from the result. The actual score for the home side is
         # 1 for a win, 0.5 for a draw and 0 for a loss.
-        actual = {"H": 1.0, "D": 0.5, "A": 0.0}[result]
+        actual = 1.0 if goal_difference > 0 else 0.0 if goal_difference < 0 else 0.5
         change = (
             settings.k_factor
-            * goal_difference_multiplier(goal_difference)
+            * goal_difference_multiplier(int(goal_difference))
             * (actual - home_expected)
         )
         ratings[home] = home_rating + change
@@ -213,7 +220,8 @@ def compute_elo(matches: pd.DataFrame, settings: EloSettings | None = None) -> p
     Args:
         matches: The match table, sorted by date (as ``load_matches()`` returns
             it). Needs the columns ``season``, ``date``, ``home_team``,
-            ``away_team``, ``home_goals``, ``away_goals`` and ``result``.
+            ``away_team``, ``home_goals`` and ``away_goals``. A match without
+            goals, still to be played, gets its ratings and changes none.
         settings: The Elo settings; the defaults of :class:`EloSettings` if
             omitted.
 
