@@ -142,6 +142,10 @@ the next round (`docs/fixtures.md`):
 | `data/processed/lineups.parquet` | `load_lineups()` (`seriea.data.lineups`) | player of a squad in a match: minutes played, 0 for who stayed on the bench | Highlightly for the current season, with your own key; `seriea import-lineups` for the past |
 | `data/processed/fixtures.parquet` | `load_fixtures()` (`seriea.data.fixtures`) | match of the season in progress, played or not: round, kick-off in universal time, whether it is settled, whether it is over, and the odds of the next few days | football-data.org, with your own key; odds from football-data.co.uk |
 
+A sixth, `data/processed/features.parquet`, is built from all the others by
+`seriea features` and read with `load_features()` (`seriea.features.table`):
+the pre-match features of every match, by `match_id` ([features.md](features.md)).
+
 The cup table is checked before it is saved: every Serie A club of every
 finished season must appear in its Coppa Italia, apart from the known gaps
 listed in `docs/cups.md`. The squad table too: each club's scorers must add
