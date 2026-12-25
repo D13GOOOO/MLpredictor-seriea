@@ -174,3 +174,23 @@ In words: both models are a little too shy about the favourite (`tilt`
 positive), give balanced matches too few draws and one-sided ones too many
 (`distance` negative), and move their draws too much from match to match
 (`draw` negative).
+
+## What the confirmation said
+
+Run once, after the numbers above were committed, on the 43,228 matches of the
+five second divisions from 2006-07. Gains in log loss:
+
+| | Matches | Past-odds, recalibrated | Two-speed with Elo |
+|---|---|---|---|
+| **All five** | 43,228 | **0.00044 ± 0.00015** (3.0 standard errors) | **0.00146 ± 0.00025** (5.8) |
+| England | 11,304 | 0.00020 ± 0.00034 | 0.00088 ± 0.00046 |
+| Spain | 9,449 | 0.00093 ± 0.00028 | 0.00192 ± 0.00054 |
+| Germany | 6,264 | 0.00029 ± 0.00044 | 0.00073 ± 0.00067 |
+| France | 7,485 | 0.00054 ± 0.00032 | 0.00166 ± 0.00062 |
+| Italy | 8,726 | 0.00024 ± 0.00028 | 0.00208 ± 0.00061 |
+| *RPS, all five* | | *0.00006 ± 0.00003* | *0.00029 ± 0.00006* |
+
+**Both confirmed**, with gains of the size development had promised, positive
+in every league, and a better RPS too. The draws move in the right direction
+but not all the way: 29.1% observed, past-odds goes from 27.7% to 28.2%,
+two-speed from 28.0% to 28.4%.
