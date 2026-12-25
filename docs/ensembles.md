@@ -119,3 +119,58 @@ real gain of that size passes the last test two times out of three. In RPS
 nothing visible is expected, so this phase will not close the gap to the
 bookmakers, which is measured in RPS. What it can give is draws one can
 believe.
+
+## What the development leagues said
+
+55,886 matches forecast, 2009-10 to December 2026. Gains are in log loss
+unless said otherwise; "over the choice" is the step the rule looks at.
+
+**Best forecast.** Past-odds: log loss 0.96685, RPS 0.19519; draws 24.4%
+forecast, 25.0% observed.
+
+| Candidate | Log loss | Gain over past-odds | Gain over the choice so far | Gain in RPS |
+|---|---|---|---|---|
+| 1. more draws | 0.96677 | 0.00008 ± 0.00004 | 0.00008 ± 0.00004: taken | 0.00000 ± 0.00001 |
+| 2. more draws in balanced matches | 0.96657 | 0.00028 ± 0.00008 | 0.00020 ± 0.00007: taken | 0.00003 ± 0.00001 |
+| **3. full recalibration** | **0.96640** | **0.00045 ± 0.00015** | 0.00017 ± 0.00012: taken | 0.00005 ± 0.00003 |
+| 4. ensemble with two-speed and Elo | 0.96657 | 0.00028 ± 0.00017 | −0.00017 ± 0.00008: no | 0.00002 ± 0.00003 |
+
+**Football data alone.** Two-speed: log loss 0.97699, RPS 0.19821; its draws
+are right on average (25.0%).
+
+| Candidate | Log loss | Gain over two-speed | Gain over the choice so far | Gain in RPS |
+|---|---|---|---|---|
+| 1. more draws | 0.97700 | −0.00002 ± 0.00002 | −0.00002 ± 0.00002: no | 0.00001 ± 0.00000 |
+| 2. more draws in balanced matches | 0.97664 | 0.00034 ± 0.00008 | 0.00034 ± 0.00008: taken | 0.00009 ± 0.00001 |
+| 3. full recalibration | 0.97554 | 0.00144 ± 0.00022 | 0.00110 ± 0.00020: taken | 0.00026 ± 0.00005 |
+| **4. ensemble with Elo** | **0.97529** | **0.00170 ± 0.00028** | 0.00025 ± 0.00016: taken | 0.00032 ± 0.00007 |
+
+Both choices beat their model by more than two standard errors, so both go on.
+**Mixing models helps only where the odds are not used**: past-odds already
+knows what two-speed and Elo know.
+
+The gain of past-odds is not the same everywhere: it is negative in Germany,
+France and Scotland. For Serie A's tuning seasons it is 0.00037.
+
+### The frozen numbers
+
+Learned once from all the 66,242 development matches from 2006-07. A
+general-purpose optimiser finds the same ones.
+
+| | | past-odds, recalibrated | two-speed with Elo |
+|---|---|---|---|
+| `s` | constant | +0.0191 ± 0.0108 | −0.0009 ± 0.0112 |
+| `s` | tilt | +0.0308 ± 0.0115 | +0.0833 ± 0.0126 |
+| `s` | tilt of Elo minus tilt | – | +0.2508 ± 0.0374 |
+| `d` | constant | +0.0082 ± 0.0223 | −0.0185 ± 0.0208 |
+| `d` | distance | −0.0854 ± 0.0161 | −0.0637 ± 0.0214 |
+| `d` | draw | −0.3757 ± 0.0843 | −0.3083 ± 0.0951 |
+| `d` | draw of Elo minus draw | – | +0.3345 ± 0.0977 |
+
+For a forecast, `tilt` is log(p(home) / p(away)), `distance` its absolute value
+and `draw` is log(p(draw)) minus the average of the other two logarithms.
+
+In words: both models are a little too shy about the favourite (`tilt`
+positive), give balanced matches too few draws and one-sided ones too many
+(`distance` negative), and move their draws too much from match to match
+(`draw` negative).
