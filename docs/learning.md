@@ -4,6 +4,11 @@ Every model so far was given its form by hand: strengths, a half-life, a
 correction for the missing regulars. This phase gives a learning method the
 [feature table](features.md) and lets it find what matters by itself.
 
+**Outcome: a negative result.** The correction chosen on the development
+leagues was not confirmed on new ones, so it is not used, and the test seasons
+were left alone. The plan below is as it was written before starting; the
+results follow it.
+
 ## The plan, fixed in advance
 
 Written on 25 December 2026, before the value of any feature was computed on
@@ -176,3 +181,65 @@ or that has just done better than its odds.
 only from 2017-18 (Scotland has them all). Before that the shots count as
 unknown, so the confirmation is harder than the development was. The rule
 stays as it is, on all the matches.
+
+## What the confirmation said
+
+Run once, after the weights above were committed, on the 33,641 matches of the
+six leagues from 2006-07:
+
+| | Matches | Past-odds | Corrected | Gain | Standard errors |
+|---|---|---|---|---|---|
+| **All six leagues** | 33,641 | 0.19309 | 0.19299 | **0.00009 ± 0.00005** | **1.8** |
+| Netherlands | 6,197 | 0.19103 | 0.19101 | 0.00002 ± 0.00013 | 0.1 |
+| Belgium | 5,508 | 0.20112 | 0.20110 | 0.00002 ± 0.00014 | 0.2 |
+| Portugal | 5,726 | 0.18409 | 0.18403 | 0.00005 ± 0.00012 | 0.4 |
+| Turkey | 6,564 | 0.20150 | 0.20116 | 0.00034 ± 0.00012 | 2.8 |
+| Greece | 5,024 | 0.18303 | 0.18289 | 0.00014 ± 0.00012 | 1.1 |
+| Scotland | 4,622 | 0.19643 | 0.19648 | −0.00006 ± 0.00017 | −0.3 |
+
+**Not confirmed.** The rule asked for two standard errors and got 1.8. The
+correction does not enter the forecasts, and **Serie A from 2015-16 was not
+looked at**: the test seasons are not spent. No code was added to the package.
+
+The gain is probably not zero, but it is half of what development promised,
+and most of it comes from one league. Even taken at face value it is 6% of the
+distance between past-odds and the bookmakers.
+
+The shots are not to blame for their missing years: the gain is the same where
+they are known (0.00010 ± 0.00008) and where they are not (0.00009 ± 0.00007).
+
+**Checked again.** Separate code, match by match, gives the same corrected
+probabilities on 3,000 random matches, and a general-purpose optimiser finds
+the same weights. The first is no proof that the inputs are right: those come
+from the package, whose features have their own check.
+
+## What was learned
+
+Everything below was looked at **after** the result, on the same ten leagues.
+It is a list of leads, not of findings.
+
+- **The feature table holds almost nothing that past-odds does not know.**
+  The odds of a team's last matches already contain its form, its shots, its
+  place in the standings. More complex learning does not help: there is
+  nothing there for it to learn.
+- **Only one side effect came back in the new leagues with the same weight**:
+  the surprise of the last match (0.040 in development, 0.042 in the
+  confirmation, both nearly three standard errors). The weights of the shots,
+  the largest in development, came back at about a third or less.
+- **Draws are the best lead, and it belongs to phase 11.** Past-odds gives
+  them too little: 25.0% against 25.5% observed in development, 24.2% against
+  24.8% in the confirmation. The shortage is all in balanced matches (27.8%
+  against 29.4%), while clear favourites draw less than forecast. The RPS
+  hardly sees this, the log loss does:
+
+| On the six confirmation leagues | Gain in log loss | Gain in RPS |
+|---|---|---|
+| the frozen correction | 0.00086 ± 0.00022 | 0.00009 ± 0.00005 |
+| recalibration alone, no features | 0.00045 ± 0.00011 | 0.00004 ± 0.00002 |
+
+The log loss was not the score of the rule, and choosing it now because it
+gives a better answer would be cheating. In development, recalibration alone
+gained nothing in log loss either (0.00008 ± 0.00015). Phase 11 is about
+calibration, and can ask this question properly: with a rule of its own
+written first, and with **leagues not used yet** (the second divisions, for
+example), since these ten have now all been seen.

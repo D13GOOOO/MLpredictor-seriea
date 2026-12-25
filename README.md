@@ -9,11 +9,11 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 13 phases of 18 complete. The project forecasts the next round
+> **Status:** 14 phases of 18 complete. The project forecasts the next round
 > (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
-> both tested on past seasons. The feature table (phase 9) is ready; next come
-> machine learning and the combination of the models (phases 10 and 11), then
-> the notebooks and the web app. See the [architecture](#architecture), the
+> both tested on past seasons. Machine learning (phase 10) was tried and adds
+> nothing solid to the best model; next come the combination and calibration of
+> the models (phase 11), then the notebooks and the web app. See the [architecture](#architecture), the
 > [roadmap](#roadmap) and the [first results](#results-so-far).
 
 ## Quick start
@@ -122,10 +122,9 @@ flowchart TB
         XG["Expected goals<br/>strengths fitted on goals<br/>and chances (xG, shots)"]
         TS["Two-speed<br/>long-run strengths as the<br/>prior of recent ones"]
         PO["Past-odds<br/>strengths from the odds<br/>of earlier matches"]
-        ML["Regularised logistic<br/>regression · gradient<br/>boosting · phase 10"]
         ENS["Ensemble and<br/>recalibration<br/>phase 11"]
         BASE ~~~ BOOK ~~~ OL ~~~ POI ~~~ DC
-        XG ~~~ TS ~~~ PO ~~~ ML ~~~ ENS
+        XG ~~~ TS ~~~ PO ~~~ ENS
     end
 
     subgraph EVAL["⑤ Evaluation"]
@@ -171,7 +170,7 @@ flowchart TB
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
     class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,FT,K1 done
-    class ML,ENS,NB,WEB,K2 planned
+    class ENS,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -243,9 +242,11 @@ interfaces nothing about how a model is fitted.
      serving as the prior of the fast ones (a *hierarchical* fit);
    - **past-odds**: strengths fitted on the goals the bookmakers expected in
      matches already played, never on the odds of the match being forecast;
-   - planned: **regularised multinomial logistic regression** and
-     **gradient-boosted trees** on a feature table, then **ensembles** and
-     **recalibration** (Platt scaling, isotonic regression).
+   - tried on the feature table and not used: **regularised multinomial
+     logistic regression** and **gradient-boosted trees**, as corrections of
+     past-odds ([docs/learning.md](docs/learning.md));
+   - planned: **ensembles** and **recalibration** (Platt scaling, isotonic
+     regression).
 5. **Evaluation.** A *walk-forward backtest*, the time-series form of
    cross-validation: each season is forecast by a model trained on earlier
    seasons only, and the outcomes are hidden from it. Forecasts are judged
@@ -450,8 +451,8 @@ stayed the same, because branches, pull requests and documents use them.
 | Phase | Content | Status |
 |---|---|---|
 | 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead: 52 numbers a match, for past and coming matches alike ([docs/features.md](docs/features.md)) | ✅ Done |
-| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting). Settings are chosen on other leagues and on Serie A up to 2014-15, the rule for accepting it is written in advance, and recent Serie A is used once | ⏭️ Next |
-| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
+| 10. Machine learning | Regularised logistic regression and gradient boosting on the feature table, as corrections of the past-odds model, with the rules written in advance. Chosen on five leagues, the correction gained 0.00009 ± 0.00005 on six new ones: too little to pass, so it is not used and recent Serie A was not touched ([docs/learning.md](docs/learning.md)) | ✅ Done, negative result |
+| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities (past-odds gives draws too little), final comparison with the bookmakers | ⏭️ Next |
 
 **Interfaces**
 
@@ -558,7 +559,7 @@ src/seriea/
 │   ├── standings.py      what each side still has to play for
 │   ├── travel.py         stadium coordinates and the away side's travel
 │   └── weather.py        rain, heat and wind
-├── features/         everything known about a match, in one row (for phase 10)
+├── features/         everything known about a match, in one row
 │   ├── history.py        form, chances, unexpected results, venue
 │   └── table.py          the groups of features, the look-ahead check, saving
 ├── ratings/
@@ -598,6 +599,7 @@ docs/
 ├── players.md        who is missing: the first information that adds to the odds
 ├── context.md        the context features, the selection rule and its verdicts
 ├── features.md       the feature table: what is in it, when it is known, how it is checked
+├── learning.md       machine learning on the feature table: plan, results, why it is not used
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse
@@ -684,6 +686,14 @@ bookmakers' **closing** odds, which already know the line-ups, improve by
 checked for leaks. It improves the bookmakers' forecast and does not replace
 it, and it is far smaller than their margin
 ([docs/players.md](docs/players.md)).
+
+Phase 10 gave everything we know about a match, form, shots, stakes, rest, to
+**machine learning**, and asked whether past-odds was missing anything. On five
+leagues a regression found a small gain, and gradient boosting nothing more.
+On six leagues never used for this, it did not hold clearly enough (0.00009 ±
+0.00005, where two standard errors were asked), so it is not used. The odds of
+a team's last matches already contain almost all of it
+([docs/learning.md](docs/learning.md)).
 
 The details
 are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
