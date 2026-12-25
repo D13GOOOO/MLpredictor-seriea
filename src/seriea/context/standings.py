@@ -79,7 +79,8 @@ def add_standings(
 
     Args:
         matches: The match table, sorted by date, with ``season``, ``date``,
-            ``home_team``, ``away_team``, ``home_goals`` and ``away_goals``.
+            ``home_team``, ``away_team``, ``home_goals`` and ``away_goals``
+            (empty for a match still to be played, which gives no points).
         league_format: The format of each season; Serie A's by default.
 
     Returns:
@@ -115,6 +116,8 @@ def add_standings(
                 day["away_goals"],
                 strict=True,
             ):
+                if pd.isna(home_goals) or pd.isna(away_goals):
+                    continue  # still to be played: no points, and not counted as played
                 home_points = 3 if home_goals > away_goals else 1 if home_goals == away_goals else 0
                 away_points = 3 if away_goals > home_goals else 1 if home_goals == away_goals else 0
                 points[home] = points.get(home, 0) + home_points

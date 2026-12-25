@@ -9,11 +9,11 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 12 phases of 18 complete. The project forecasts the next round
+> **Status:** 13 phases of 18 complete. The project forecasts the next round
 > (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
-> both tested on past seasons. Next come the feature table, machine learning
-> and the combination of the models (phases 9 to 11), then the notebooks and
-> the web app. See the [architecture](#architecture), the
+> both tested on past seasons. The feature table (phase 9) is ready; next come
+> machine learning and the combination of the models (phases 10 and 11), then
+> the notebooks and the web app. See the [architecture](#architecture), the
 > [roadmap](#roadmap) and the [first results](#results-so-far).
 
 ## Quick start
@@ -46,6 +46,8 @@ seriea tune-xg-forward   # the same on the real xG, choosing again before every 
                          # (about two hours)
 seriea select-context    # which context features (rest, standings, travel, weather,
                          # cup fatigue) clearly help
+seriea features          # build the table of 52 pre-match features, for machine learning
+seriea features --check  # and verify that none of them looks ahead
 seriea tune-market       # does the model add anything to the bookmakers' odds?
 ```
 
@@ -106,7 +108,7 @@ flowchart TB
         ELO["Elo ratings<br/>online updates · carry-over"]
         DECAY["Time-decay weights<br/>exponential half-life"]
         CTX["Context covariates<br/>rest · standings · travel<br/>weather · cup fatigue<br/>squad changes<br/>fixed selection rule"]
-        FT["Feature table<br/>form · rolling xG<br/>phase 9"]
+        FT["Feature table<br/>form · rolling xG · surprises<br/>model outputs<br/>one look-ahead check"]
         ELO ~~~ DECAY ~~~ CTX ~~~ FT
     end
 
@@ -168,8 +170,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,K1 done
-    class FT,ML,ENS,NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,FT,K1 done
+    class ML,ENS,NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -211,9 +213,13 @@ interfaces nothing about how a model is fitted.
    **Context covariates** (rest, standings, travel, weather, fatigue from
    the European and cup matches) describe the
    circumstances of a match, and enter a model only if they pass a
-   selection rule fixed in advance. Tests enforce the rule against
-   look-ahead by truncating the history and checking that nothing already
-   computed changes.
+   selection rule fixed in advance. The **feature table**
+   (`seriea.features`) gathers all of it, with form, chances, results the
+   market did not expect and the forecasts of the two best models, in one row
+   per match; it is the one part of this layer that also reads from the
+   models below. Tests enforce the rule against look-ahead by replacing with
+   nonsense everything from a certain day on, and checking that nothing
+   computed up to that day changes.
 4. **Models.** Every model implements one abstract interface, `Model`, with
    three methods: `add_features`, `fit`, `predict`. This is the *strategy
    pattern*: the backtest, the tuning and the command line work with any
@@ -443,8 +449,8 @@ stayed the same, because branches, pull requests and documents use them.
 
 | Phase | Content | Status |
 |---|---|---|
-| 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead | ⏭️ Next |
-| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting). Settings are chosen on other leagues and on Serie A up to 2014-15, the rule for accepting it is written in advance, and recent Serie A is used once | Planned |
+| 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead: 52 numbers a match, for past and coming matches alike ([docs/features.md](docs/features.md)) | ✅ Done |
+| 10. Machine learning | A model trained on the feature table (regularised logistic regression, then gradient boosting). Settings are chosen on other leagues and on Serie A up to 2014-15, the rule for accepting it is written in advance, and recent Serie A is used once | ⏭️ Next |
 | 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities, final comparison with the bookmakers | Planned |
 
 **Interfaces**
@@ -552,6 +558,9 @@ src/seriea/
 │   ├── standings.py      what each side still has to play for
 │   ├── travel.py         stadium coordinates and the away side's travel
 │   └── weather.py        rain, heat and wind
+├── features/         everything known about a match, in one row (for phase 10)
+│   ├── history.py        form, chances, unexpected results, venue
+│   └── table.py          the groups of features, the look-ahead check, saving
 ├── ratings/
 │   └── elo.py            Elo ratings computed from the results
 ├── simulation/
@@ -588,6 +597,7 @@ docs/
 ├── review.md         the model review: scores recomputed, two-speed and past-odds models
 ├── players.md        who is missing: the first information that adds to the odds
 ├── context.md        the context features, the selection rule and its verdicts
+├── features.md       the feature table: what is in it, when it is known, how it is checked
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse

@@ -113,11 +113,11 @@ def chances_in_goals(
     count = len(matches)
     home, away = np.full(count, np.nan), np.full(count, np.nan)
     best = best_source(matches, sources)
-    goals = _column(matches, "home_goals") + _column(matches, "away_goals")
+    goals = numbers(matches, "home_goals") + numbers(matches, "away_goals")
     season, labels = pd.factorize(matches["season"])
 
     for number, source in enumerate(sources):
-        home_value, away_value = _column(matches, source.home), _column(matches, source.away)
+        home_value, away_value = numbers(matches, source.home), numbers(matches, source.away)
         used = best == number
         if not used.any():
             continue
@@ -141,12 +141,12 @@ def best_source(
     """
     best = np.full(len(matches), -1)
     for number, source in enumerate(sources):
-        known = np.isfinite(_column(matches, source.home) + _column(matches, source.away))
+        known = np.isfinite(numbers(matches, source.home) + numbers(matches, source.away))
         best[(best < 0) & known] = number
     return best
 
 
-def _column(matches: pd.DataFrame, name: str) -> np.ndarray:
+def numbers(matches: pd.DataFrame, name: str) -> np.ndarray:
     """A column as plain numbers, with NaN for missing values or a missing column."""
     if name not in matches.columns:
         return np.full(len(matches), np.nan)
@@ -218,7 +218,7 @@ class ExpectedGoalsModel(DixonColesModel):
         mixed = {}
         chances = chances_in_goals(window, self.sources)
         for column, created in zip(("home_goals", "away_goals"), chances, strict=True):
-            goals = _column(window, column)
+            goals = numbers(window, column)
             mix = (1.0 - share) * goals + share * created
             # Without chances the goals are all there is to learn from.
             mixed[column] = np.where(np.isnan(created), goals, mix)
