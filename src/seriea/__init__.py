@@ -11,5 +11,5 @@ type), ``teams`` (canonical team names), ``config`` (where files are stored)
 and ``cli`` (the ``seriea`` terminal command).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 """The project's version, shown by ``seriea --version`` and sent in the HTTP User-Agent."""

@@ -124,6 +124,7 @@ from seriea.models.bookmakers import (
     BookmakerModel,
     implied_over_probability,
 )
+from seriea.models.calibration import calibrated_past_odds, two_speed_with_elo
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.elo import EloModel
 from seriea.models.expected_goals import ExpectedGoalsModel
@@ -565,8 +566,9 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
     The models are the two baselines (uniform, historical frequencies), the
     Elo model, the goals models (Poisson, Dixon-Coles, expected goals,
-    two-speed and past-odds, which learns from the odds of earlier matches)
-    and the bookmakers. Each is trained only on the seasons before the one it
+    two-speed and past-odds, which learns from the odds of earlier matches),
+    the last two calibrated (:mod:`seriea.models.calibration`) and the
+    bookmakers. Each is trained only on the seasons before the one it
     forecasts, or for the goals models on the weeks before (see
     :mod:`seriea.evaluation.backtest`). Four tables follow: the overall
     comparison, the RPS season by season, the calibration of the Elo and goals
@@ -587,18 +589,24 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     # The goals models' pre-match expected goals take most of the time and are
     # needed twice, for the results and for the over/under: compute them once.
     tables = {model.name: model.add_features(matches) for model in goals_models}
+    over = {name: over_forecast(table) for name, table in tables.items()}
+    # The calibrated models start from the same expected goals; one needs Elo too.
+    past_odds, with_elo = calibrated_past_odds(), two_speed_with_elo()
+    tables[past_odds.name] = tables[past_odds.base.name]
+    tables[with_elo.name] = EloModel().add_features(tables[with_elo.base.name])
+    prepared: list[Model] = [*goals_models, past_odds, with_elo]
     simple: list[Model] = [UniformModel(), FrequencyModel(), EloModel()]
     forecasts = {
         **{model.name: walk_forward(matches, model, seasons) for model in simple},
         **{
             model.name: walk_forward(tables[model.name], Prepared(model), seasons)
-            for model in goals_models
+            for model in prepared
         },
         bookmakers.name: walk_forward(matches, bookmakers, seasons),
     }
     lineups = _load_lineups()
     if lineups is not None:
-        forecasts |= _corrected(goals_models, ABSENCE_WEIGHTS, tables, lineups, seasons, "last")
+        forecasts |= _corrected(prepared, ABSENCE_WEIGHTS, tables, lineups, seasons, "last")
 
     common = common_matches(forecasts)
     print(
@@ -610,20 +618,20 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     _print_table(compare_models(forecasts, matches, reference=bookmakers.name))
     print("\nRanked probability score by season:\n")
     _print_table(scores_by_season(forecasts, matches))
-    for name in ("elo", *(model.name for model in goals_models)):
+    for name in ("elo", *(model.name for model in prepared)):
         print(f"\nCalibration of the {name} model (predicted vs observed frequency):\n")
         _print_table(calibration_table(forecasts[name].loc[common], matches["result"]), 3)
 
     # The goals models forecast goals too, from the same expected goals.
     test = matches.loc[common]
     over_source = args.odds if args.odds in OVER_UNDER_SOURCES else "avg"
-    over = {name: over_forecast(table.loc[common]) for name, table in tables.items()}
+    over = {name: forecast.loc[common] for name, forecast in over.items()}
     over[f"bookmakers ({over_source})"] = implied_over_probability(test, over_source)
     print("\nMore than 2.5 goals: the goals models against the over/under odds:\n")
     _print_table(compare_over_under(over, matches))
     if lineups is not None:
         tables[bookmakers.name] = matches
-        models = [*goals_models, bookmakers]
+        models = [*prepared, bookmakers]
         with_squads = _corrected(models, SQUAD_WEIGHTS, tables, lineups, seasons, "today")
         plain = {m.name: forecasts[m.name] for m in models if m.name in SQUAD_WEIGHTS}
         print(

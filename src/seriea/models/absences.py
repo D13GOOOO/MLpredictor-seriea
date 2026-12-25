@@ -32,12 +32,22 @@ from seriea.context.absences import MISSING_COLUMNS, add_absences
 from seriea.evaluation.backtest import Model
 from seriea.forecasts import make_forecast
 
-ABSENCE_WEIGHTS: dict[str, float] = {"past-odds": -0.80, "two-speed": -1.04}
-"""The weights for the squads of the last match, by the name of the model corrected."""
+ABSENCE_WEIGHTS: dict[str, float] = {
+    "past-odds": -0.80,
+    "past-odds + calibration": -0.80,
+    "two-speed": -1.04,
+    "two-speed + elo": -1.04,
+}
+"""The weights for the squads of the last match, by the name of the model corrected.
+
+A model calibrated or mixed with Elo (:mod:`seriea.models.calibration`) keeps
+the weight of the model it starts from: this was decided before testing it."""
 
 SQUAD_WEIGHTS: dict[str, float] = {
     "past-odds": -1.42,
+    "past-odds + calibration": -1.42,
     "two-speed": -1.45,
+    "two-speed + elo": -1.45,
     "bookmakers (avg)": -0.94,
     "bookmakers (avg_close)": -0.56,
 }
