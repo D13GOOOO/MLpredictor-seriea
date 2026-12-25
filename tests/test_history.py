@@ -32,7 +32,7 @@ def _games(rows: Sequence[tuple[str, str, str, int | None, int | None]]) -> pd.D
 def _against_others(
     results: Sequence[tuple[int, int]], start: str = "2020-09-20", at_home: bool = True
 ) -> pd.DataFrame:
-    """A side "A" that plays another opponent every week, with the scores given (A's goals first)."""
+    """A side "A" that plays another opponent every week, with these scores (its own first)."""
     days = pd.date_range(start, periods=len(results), freq="7D")
     return _games(
         [
