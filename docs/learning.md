@@ -105,3 +105,74 @@ matches. On the 4,329 of Serie A the standard error would be about 0.0002, as
 large as the gain: **even if the effect is real, the last test passes it only
 about half of the time.** That is why the confirmation comes first and asks
 for more.
+
+## What the development leagues said
+
+27,123 matches forecast, 2009-10 to December 2026. Past-odds has an RPS of
+0.19795 there.
+
+| Added to past-odds | Best ridge | RPS | Gain over past-odds | Gain over recalibration |
+|---|---|---|---|---|
+| recalibration alone | 3000 | 0.19795 | 0.00000 ± 0.00004 | – |
+| `chances` | 300 | 0.19783 | 0.00012 ± 0.00007 | **0.00012 ± 0.00006** |
+| `surprise` | 1000 | 0.19786 | 0.00008 ± 0.00006 | **0.00008 ± 0.00004** |
+| `form` | 3000 | 0.19792 | 0.00002 ± 0.00005 | **0.00002 ± 0.00002** |
+| `standings` | 3000 | 0.19794 | 0.00001 ± 0.00004 | 0.00001 ± 0.00001 |
+| `elo` | 3000 | 0.19795 | 0.00000 ± 0.00004 | 0.00000 ± 0.00000 |
+| `venue` | 3000 | 0.19795 | 0.00000 ± 0.00004 | 0.00000 ± 0.00000 |
+| `two_speed` | 3000 | 0.19795 | 0.00000 ± 0.00004 | −0.00001 ± 0.00000 |
+| `rest` | 3000 | 0.19796 | −0.00001 ± 0.00004 | −0.00002 ± 0.00001 |
+| all groups | 1000 | 0.19781 | 0.00014 ± 0.00008 | 0.00014 ± 0.00006 |
+| **the useful ones** (in bold above) | 1000 | **0.19779** | **0.00016 ± 0.00007** | 0.00016 ± 0.00006 |
+
+The useful groups together win. The gain is positive in each of the five
+leagues, from 0.00008 (La Liga) to 0.00035 (Serie A to 2014-15). Stakes,
+venue and rest are worth nothing.
+
+**Boosting is out.** Trees of 3 or 8 leaves, 50, 100 or 200 of them, learning
+rate 0.02, at least 300 matches a leaf: the best of the six gains 0.00003 ±
+0.00003 over the regression, and the rule asked for 0.0001. With more or
+larger trees it gets worse.
+
+### The frozen weights
+
+Trained once on the 32,601 development matches from 2006-07. Each input is
+taken minus its mean, divided by its spread, and multiplied by its weight; an
+unknown one counts zero.
+
+| | Input | Mean | Spread | Weight | Standard errors from zero |
+|---|---|---|---|---|---|
+| s | constant | 0.00000 | 1.00000 | +0.03431 | +2.4 |
+| s | tilt | 0.49597 | 1.08574 | −0.03173 | −1.6 |
+| s | played | −0.00061 | 0.35220 | −0.00699 | −0.5 |
+| s | points | −0.05675 | 0.94033 | −0.02111 | −1.0 |
+| s | scored | −0.04147 | 0.91461 | +0.01029 | +0.5 |
+| s | conceded | 0.04030 | 0.82532 | −0.00402 | −0.2 |
+| s | shots_for | −0.05624 | 1.71777 | +0.03931 | +2.2 |
+| s | shots_against | 0.05632 | 1.49584 | −0.05608 | −3.5 |
+| s | surprise | 0.00487 | 1.00018 | +0.01538 | +0.8 |
+| s | surprise_last | 0.03987 | 2.23441 | +0.03964 | +2.8 |
+| d | constant | 0.00000 | 1.00000 | +0.03050 | +2.3 |
+| d | tilt_size | 0.92947 | 0.74894 | −0.02700 | −1.8 |
+| d | draw | −0.27694 | 0.13871 | −0.02753 | −1.8 |
+| d | played | 35.64688 | 21.51003 | −0.03225 | −2.7 |
+| d | points | 2.74306 | 0.96626 | +0.01246 | +0.6 |
+| d | scored | 2.70455 | 0.94558 | −0.01710 | −0.9 |
+| d | conceded | 2.70396 | 0.87246 | +0.00521 | +0.3 |
+| d | shots_for | 9.22266 | 2.27608 | −0.00625 | −0.4 |
+| d | shots_against | 9.21894 | 2.12932 | +0.00731 | +0.5 |
+| d | surprise | −0.00007 | 0.99667 | +0.01692 | +1.0 |
+| d | surprise_last | 0.00002 | 2.24166 | +0.02822 | +2.2 |
+
+`tilt` is past-odds' own log(p(home) / p(away)), `tilt_size` its absolute
+value, `draw` its log(p(draw)) minus the average of the other two. The others
+are the columns of the feature table, home minus away for `s`, home plus away
+for `d`.
+
+They make sense: past-odds slightly underrates a side that allows few shots,
+or that has just done better than its odds.
+
+**Known before the confirmation is run:** five of its six leagues have shots
+only from 2017-18 (Scotland has them all). Before that the shots count as
+unknown, so the confirmation is harder than the development was. The rule
+stays as it is, on all the matches.
