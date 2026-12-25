@@ -42,8 +42,8 @@ def stadiums(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(scope="module")
 def matches() -> pd.DataFrame:
-    """Two seasons with shots, and xG in the second one."""
-    table = synthetic_league(seasons=2)
+    """Three seasons with shots, and xG in the second half of them."""
+    table = synthetic_league(seasons=3)
     rng = np.random.default_rng(5)
     for side in ("home", "away"):
         table[f"{side}_shots_on_target"] = pd.array(rng.integers(1, 9, len(table)), dtype="Int64")
@@ -117,11 +117,12 @@ def test_the_table_has_every_column_of_every_group(
 
 def test_nothing_that_happens_in_a_match_is_in_the_table(features: pd.DataFrame) -> None:
     """No score, no statistic, and not the match's own odds."""
-    assert not set(features) & set(POST_MATCH_COLUMNS)
-    assert not [column for column in features if "odds_" in column and "past_odds" not in column]
+    assert not features.columns.isin(POST_MATCH_COLUMNS).any()
+    odds = features.columns[features.columns.str.contains("odds_")]
+    assert all("past_odds" in column for column in odds)
 
 
-@pytest.mark.parametrize("row", [22, 41, 55])
+@pytest.mark.parametrize("row", [25, 50, 85])
 def test_no_feature_looks_ahead(
     matches: pd.DataFrame, sources: Sources, features: pd.DataFrame, row: int
 ) -> None:
@@ -140,7 +141,7 @@ def test_a_feature_that_looks_ahead_is_caught(
     leak = FeatureGroup(("leak",), lambda table, _: table.assign(leak=table[column]), "a leak")
     monkeypatch.setattr(feature_table, "GROUPS", {"leak": leak})
     built = build_features(matches, Sources())
-    day = matches["date"].iloc[41]
+    day = matches["date"].iloc[50]
     assert columns_looking_ahead(matches, Sources(), day, built) == ["leak"]
 
 
@@ -156,7 +157,7 @@ def test_a_feature_that_reads_later_matches_is_caught(
         feature_table, "GROUPS", {"leak": FeatureGroup(("leak",), average, "a leak")}
     )
     built = build_features(matches, Sources())
-    assert columns_looking_ahead(matches, Sources(), matches["date"].iloc[41], built) == ["leak"]
+    assert columns_looking_ahead(matches, Sources(), matches["date"].iloc[50], built) == ["leak"]
 
 
 def test_who_played_is_only_for_the_groups_of_the_last_hour(
@@ -167,20 +168,28 @@ def test_who_played_is_only_for_the_groups_of_the_last_hour(
     wrong = FeatureGroup(today.columns, today.build, today.about, Moment.DAYS_BEFORE, "lineups")
     monkeypatch.setattr(feature_table, "GROUPS", {"missing_today": wrong})
     built = build_features(matches, sources)
-    day = matches["date"].iloc[55]
+    day = matches["date"].iloc[85]
     assert columns_looking_ahead(matches, sources, day, built)
 
 
 def test_a_match_still_to_be_played_gets_the_features_of_the_backtest(
     matches: pd.DataFrame, sources: Sources, features: pd.DataFrame
 ) -> None:
-    """The same row, whether the match has been played or not: only then are the two alike."""
+    """The same row, whether the match has been played or not: only then are the two alike.
+
+    The matches to come are those of the last week, as in a real table: the
+    results of the weeks before are always known.
+    """
+    monday = matches["date"].iloc[-1] - pd.Timedelta(days=matches["date"].iloc[-1].day_of_week)
+    first = matches.index[matches["date"] >= monday][0]
+    unknown = matches.columns[
+        matches.columns.isin(POST_MATCH_COLUMNS) | matches.columns.str.startswith("odds_")
+    ]
     coming = matches.copy()
-    unknown = [c for c in coming if c in POST_MATCH_COLUMNS or c.startswith("odds_")]
-    coming.loc[coming.index[-3:], unknown] = pd.NA
+    coming.loc[first:, unknown] = pd.NA
     built = build_features(coming, sources)
-    # Only the first of the three: the next ones also lack the results before them.
-    pd.testing.assert_frame_equal(built.iloc[:-2], features.iloc[:-2])
+    # Up to the first of them: any other may also lack the result of a match of its sides.
+    pd.testing.assert_frame_equal(built.loc[:first], features.loc[:first])
 
 
 def test_the_models_columns_are_their_forecasts(
