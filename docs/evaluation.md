@@ -261,7 +261,9 @@ Correcting past-odds, whose draws were too few in balanced matches, and mixing
 two-speed with Elo both passed three tests: ten leagues where they were chosen,
 five second divisions never used before, and Serie A (log loss better by
 0.00123 ± 0.00047 and 0.00340 ± 0.00101, RPS by 0.00016 ± 0.00008 and 0.00074 ±
-0.00024). Here the log loss decided, because the RPS hardly sees the draws;
+0.00024). With the squads of the last hour on top, past-odds reaches 0.1887,
+0.0004 ± 0.0005 behind the early odds, which do not know those squads, and
+two-speed with Elo 0.1914. Here the log loss decided, because the RPS hardly sees the draws;
 the choice was made before the tests. The whole story is in
 [ensembles.md](ensembles.md).
 
