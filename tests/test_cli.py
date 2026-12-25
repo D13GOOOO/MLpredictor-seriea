@@ -13,6 +13,7 @@ import pytest
 from seriea import cli
 from seriea.context import travel
 from seriea.evaluation.tuning import RECENCY_GRID
+from seriea.features.table import Sources
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.poisson import PoissonModel
@@ -383,3 +384,47 @@ def test_tune_market_reports_every_share_and_the_verdict(
     assert "weight" in output
     assert "selected" in output
     assert "Verdict:" in output
+
+
+# --- The feature table -------------------------------------------------------------------
+
+
+@pytest.fixture
+def saved_features(monkeypatch: pytest.MonkeyPatch) -> list[pd.DataFrame]:
+    """The made-up league without other tables, and the features the command would save."""
+    kept: list[pd.DataFrame] = []
+    monkeypatch.setattr(travel, "STADIUMS", synthetic_stadiums())
+    monkeypatch.setattr(cli, "load_matches", lambda: synthetic_league(seasons=2))
+    monkeypatch.setattr(cli, "load_sources", Sources)
+    monkeypatch.setattr(cli, "save_features", lambda matches, features: kept.append(features))
+    return kept
+
+
+def test_features_builds_saves_and_describes_the_table(
+    saved_features: list[pd.DataFrame], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``seriea features`` says what each group is, how much of it is known, and what is missing."""
+    assert cli.main(["features"]) == 0
+
+    output = capsys.readouterr().out
+    assert len(saved_features) == 1
+    assert len(saved_features[0]) == 60
+    assert f"60 matches, {saved_features[0].shape[1]} features" in output
+    assert "Elo ratings" in output
+    assert "days before" in output
+    assert "Left out" in output
+    assert "lineups" in output
+
+
+def test_features_check_looks_for_features_that_look_ahead(
+    saved_features: list[pd.DataFrame],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--check`` repeats the test against look-ahead on the real table, and fails if it must."""
+    assert cli.main(["features", "--check"]) == 0
+    assert "no feature looks ahead" in capsys.readouterr().out
+
+    monkeypatch.setattr(cli, "columns_looking_ahead", lambda *args: ["home_elo"])
+    assert cli.main(["features", "--check"]) == 1
+    assert "home_elo" in capsys.readouterr().out

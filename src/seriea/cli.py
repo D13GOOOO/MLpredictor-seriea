@@ -21,6 +21,8 @@ Examples::
     seriea tune-dixon-coles           # search the Dixon-Coles settings, half-life included
     seriea tune-xg                    # how much the strengths should learn from chances, not goals
     seriea tune-xg-forward            # the same on the real xG, choosing again before every season
+    seriea features                   # build the feature table, for the machine learning models
+    seriea features --check           # and verify that no feature looks ahead
     seriea select-context             # which context features clearly help, on past seasons
     seriea tune-market                # does the model add anything to the bookmakers' odds?
     seriea predict                    # forecast the next round
@@ -104,6 +106,15 @@ from seriea.evaluation.tuning import (
     tune_elo,
     tune_expected_goals,
     tune_poisson,
+)
+from seriea.features.table import (
+    GROUPS,
+    build_features,
+    columns_looking_ahead,
+    coverage,
+    days_to_check,
+    load_sources,
+    save_features,
 )
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.baselines import FrequencyModel, UniformModel
@@ -441,6 +452,67 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_features(args: argparse.Namespace) -> int:
+    """``seriea features``: build and save the feature table (see :mod:`seriea.features.table`).
+
+    It takes about a minute, nearly all for the forecasts of the two models.
+    With ``--check`` the table is built again three times, each time with
+    everything from a certain day onwards replaced by nonsense, to verify
+    that no feature looks ahead; the exit code is 1 if one does.
+
+    The sealed matches (:mod:`seriea.evaluation.holdout`) are in the table
+    like the others: computing their features judges no model, and the
+    coming matches need them.
+    """
+    matches, sources = load_matches(), load_sources()
+    features = build_features(matches, sources)
+    save_features(matches, features)
+    print(f"OK: {len(matches)} matches, {features.shape[1]} features.\n")
+    print("The groups, and the share of their values that is known:\n")
+    _print_table(_feature_overview(matches, features), 2)
+    left_out = [name for name in GROUPS if name not in sources.available_groups()]
+    if left_out:
+        needed = sorted({str(GROUPS[name].needs) for name in left_out})
+        print(f"\nLeft out: {', '.join(left_out)}. Tables never built: {', '.join(needed)}.")
+    if not args.check:
+        return 0
+
+    print()
+    found = False
+    for day in days_to_check(matches):
+        ahead = columns_looking_ahead(matches, sources, day, features)
+        found |= bool(ahead)
+        verdict = f"THESE LOOK AHEAD: {', '.join(ahead)}" if ahead else "no feature looks ahead"
+        print(f"Nonsense from {day:%Y-%m-%d} onwards: {verdict}.")
+    return int(found)
+
+
+def _feature_overview(matches: pd.DataFrame, features: pd.DataFrame) -> pd.DataFrame:
+    """One row per group: when it is known, how much of it in each period, and what it is."""
+    shares = coverage(matches, features)
+    seasons = [str(season) for season in shares.columns]
+    (first, last), test, latest = TUNING_SEASONS, TEST_SEASONS_START, seasons[-1]
+    periods = {
+        f"before {first}": [s for s in seasons if Season.parse(s) < first],
+        f"{first} to {last}": [s for s in seasons if first <= Season.parse(s) <= last],
+        f"from {test}": [s for s in seasons if Season.parse(s) >= test],
+        latest: [latest],
+    }
+    groups = [GROUPS[str(name)] for name in shares.index]
+    return pd.DataFrame(
+        {
+            "known": [str(group.known) for group in groups],
+            **{
+                period: shares.loc[:, chosen].mean(axis=1).to_numpy()
+                for period, chosen in periods.items()
+                if chosen
+            },
+            "what": [group.about for group in groups],
+        },
+        index=shares.index,
+    )
+
+
 def cmd_ratings(args: argparse.Namespace) -> int:
     """``seriea ratings``: print the current Elo ranking of the teams in the latest season."""
     matches = load_matches()
@@ -458,7 +530,8 @@ def _print_table(table: pd.DataFrame, decimals: int = 4) -> None:
     to see every row and column, so we lift those limits for this print only.
     """
     with pd.option_context(
-        "display.max_rows", None, "display.max_columns", None, "display.width", 200
+        *("display.max_rows", None, "display.max_columns", None),
+        *("display.width", 200, "display.max_colwidth", None),
     ):
         print(table.round(decimals))
 
@@ -911,6 +984,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     info = commands.add_parser("info", help="summarize the match table")
     info.set_defaults(handler=cmd_info)
+
+    features = commands.add_parser(
+        "features", help="build the feature table for the machine learning models"
+    )
+    features.add_argument(
+        "--check",
+        action="store_true",
+        help="also verify that no feature looks ahead (a few minutes)",
+    )
+    features.set_defaults(handler=cmd_features)
 
     ratings = commands.add_parser("ratings", help="show the current Elo ratings")
     ratings.set_defaults(handler=cmd_ratings)

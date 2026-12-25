@@ -64,6 +64,12 @@ CHECK_MARGIN = pd.Timedelta(days=28)
 that looks further ahead than this notices that the rest is gone."""
 
 
+CHECK_SEASONS = ("2010-11", "2019-20")
+"""Two of the seasons in which ``seriea features --check`` looks for look-ahead;
+the third is the latest. In the first only the goals and the shots are known,
+in the second everything is."""
+
+
 class StaleFeaturesError(ValueError):
     """The saved features are older than the data they come from."""
 
@@ -326,6 +332,13 @@ def columns_looking_ahead(
     before, after = features.loc[until, list(rebuilt)], rebuilt.loc[until]
     same = np.isclose(before, after, rtol=1e-9, atol=1e-9, equal_nan=True).all(axis=0)
     return [str(column) for column in rebuilt.columns[~same]]
+
+
+def days_to_check(matches: pd.DataFrame) -> list[pd.Timestamp]:
+    """A match day in the middle of each of the :data:`CHECK_SEASONS` and of the latest one."""
+    seasons = dict.fromkeys([*CHECK_SEASONS, str(matches["season"].iloc[-1])])
+    days = [matches.loc[matches["season"] == season, "date"].unique() for season in seasons]
+    return [pd.Timestamp(played[len(played) // 2]) for played in days if len(played)]
 
 
 def _nonsense_from(matches: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
