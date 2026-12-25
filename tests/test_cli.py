@@ -59,11 +59,15 @@ def test_evaluate_prints_the_comparison(
     assert "Calibration of the expected-goals model" in output
     assert "Calibration of the two-speed model" in output
     assert "Calibration of the past-odds model" in output
+    assert "Calibration of the past-odds + calibration model" in output
+    assert "Calibration of the two-speed + elo model" in output
     assert "More than 2.5 goals" in output
     # The goals models are compared with the bookmakers on over/under too.
     over_under = output.split("More than 2.5 goals")[1]
     assert "dixon-coles" in over_under
     assert "expected-goals" in over_under
+    # The calibration says nothing of the goals, so it has no line there.
+    assert "calibration" not in over_under.split("Model + market track")[0]
     # The model + market track comes last, in a section of its own.
     market = output.split("Model + market track")[1]
     assert "market goals (avg)" in market
@@ -82,6 +86,8 @@ def test_evaluate_adds_the_missing_regulars_when_there_are_line_ups(
     output = capsys.readouterr().out
     assert "past-odds + absences" in output
     assert "two-speed + absences" in output
+    assert "past-odds + calibration + absences" in output
+    assert "two-speed + elo + absences" in output
     # The forecasts of the last hour are a table apart, bookmakers included.
     last_hour = output.split("An hour before kick-off")[1]
     for expected in ("past-odds + squads", "two-speed + squads", "bookmakers (avg) + squads"):
