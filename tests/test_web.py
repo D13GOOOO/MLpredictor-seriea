@@ -7,6 +7,7 @@ page opens, shows the right match or team, says who made it and where the
 data come from, and explains what to do when something is missing.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +68,16 @@ def _open(name: str) -> AppTest:
 
 def _text(page: AppTest) -> str:
     """Everything the page says in words."""
-    kinds: list[Any] = [page.title, page.header, page.subheader, page.markdown, page.caption]
-    kinds += [page.info, page.warning, page.error]
-    return "\n".join(str(element.value) for kind in kinds for element in kind)
+    blocks: list[Any] = list(page.get("html"))
+    words = [re.sub(r"<[^>]+>", " ", block.proto.body) for block in blocks]
+    return re.sub(r"\s+", " ", " ".join(words))
+
+
+def _titles(page: AppTest) -> list[str]:
+    """The main headings: a page must have exactly one."""
+    blocks: list[Any] = list(page.get("html"))
+    found = [re.findall(r"<h1[^>]*>(.*?)</h1>", block.proto.body, re.DOTALL) for block in blocks]
+    return [title for titles in found for title in titles]
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -77,7 +85,7 @@ def test_every_page_explains_itself_and_names_author_and_sources(name: str) -> N
     """Like the notebooks: a few words at the top, author and sources at the bottom."""
     page = _open(name)
     text = _text(page)
-    assert len(page.title) == 1
+    assert len(_titles(page)) == 1
     assert "Diego Guerini" in text
     assert "football-data.co.uk" in text and CREDIT in text
     assert "betting advice" in text
@@ -87,23 +95,20 @@ def test_the_whole_app_opens_on_the_next_round() -> None:
     """The program that ``seriea web`` starts, with its menu."""
     page = AppTest.from_file(str(server.APP), default_timeout=60).run()
     assert not page.exception
-    assert page.title[0].value == "The next round"
+    assert _titles(page) == ["Round 13"]
 
 
-def test_the_next_round_shows_the_forecasts_and_the_scores_of_a_match(
-    league: pd.DataFrame,
-) -> None:
-    """All the matches in the table; the one chosen below, score by score."""
+def test_the_next_round_shows_the_forecasts_and_the_scores_of_a_match() -> None:
+    """Every match is a row; choosing one shows its scores beside the list."""
     page = _open("next_round")
-    table = page.dataframe[0].value
-    assert len(table) == 2
-    assert {"match", "1", "X", "2"} <= set(table.columns)
+    assert len(page.button) == 2
+    assert _text(page).count("Goals expected") == 1
 
-    chosen = str(table["match"].iloc[1])
-    page.selectbox[0].set_value(chosen).run()
+    before = _text(page)
+    page.button[1].click().run()
     assert not page.exception
-    assert chosen in _text(page)
-    assert [metric.label for metric in page.metric][:3] == ["Home win", "Draw", "Away win"]
+    assert _text(page) != before
+    assert _text(page).count("Goals expected") == 1
 
 
 def test_opening_a_page_records_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -120,10 +125,11 @@ def test_opening_a_page_records_nothing(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
 
 def test_the_season_page_shows_every_team() -> None:
-    """The six teams of the league, with their chances."""
-    table = _open("season").dataframe[0].value
-    assert len(table) == 6
-    assert {"points", "final points", "title", "relegation"} <= set(table.columns)
+    """The six teams of the league, in the table and in the grid of the places."""
+    text = _text(_open("season"))
+    for team in "ABCDEF":
+        assert text.count(f"Team {team}") >= 2
+    assert "Relegation" in text
 
 
 def test_at_most_four_teams_can_be_compared() -> None:
@@ -145,7 +151,7 @@ def test_without_the_data_the_app_says_what_to_do(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(data, "load_fixtures", missing)
     for name in ("next_round", "season", "teams"):
         page = _open(name)
-        assert "seriea update" in page.error[0].value
+        assert "seriea update" in _text(page)
         assert "Diego Guerini" in _text(page)
 
 
@@ -157,7 +163,7 @@ def test_a_finished_season_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
     data.forget()  # the tables read a moment ago
     for name in ("next_round", "season"):
-        assert len(_open(name).info) == 1
+        assert "The season is over" in _text(_open(name))
 
 
 def test_missing_results_are_announced(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,7 +173,7 @@ def test_missing_results_are_announced(monkeypatch: pytest.MonkeyPatch) -> None:
     fixtures.loc[late, "finished"] = True
     monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
     data.forget()  # the tables read a moment ago
-    assert "seriea update" in _open("next_round").warning[0].value
+    assert "1 match already played is not in the data yet" in _text(_open("next_round"))
 
 
 def test_the_server_only_listens_to_this_computer(

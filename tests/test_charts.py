@@ -22,7 +22,6 @@ from seriea.charts import (
     lines_chart,
     places_chart,
     points_chart,
-    round_chart,
     score_chart,
     strength_map,
     trend_panels,
@@ -276,25 +275,3 @@ def test_points_chart_draws_the_average_inside_its_range() -> None:
     now = np.asarray(axes.collections[-1].get_offsets(), dtype=float)[:, 0]
     np.testing.assert_allclose(now, summary["points"].to_numpy(dtype=float))
     assert axes.yaxis_inverted()
-
-
-def test_round_chart_splits_every_match_into_its_three_results() -> None:
-    """From left to right home win, draw and away win, together the whole width."""
-    forecast = pd.DataFrame(
-        {
-            "home_team": ["Cagliari", "Roma"],
-            "away_team": ["Genoa", "Lecce"],
-            "p_home": [0.34, 0.80],
-            "p_draw": [0.29, 0.16],
-            "p_away": [0.37, 0.04],
-        }
-    )
-    figure = round_chart(forecast)
-    axes = figure.axes[0]
-    widths = np.array([bar.get_width() for bar in axes.patches]).reshape(3, 2).T  # type: ignore[attr-defined]
-    np.testing.assert_allclose(
-        widths, forecast[["p_home", "p_draw", "p_away"]].to_numpy(dtype=float)
-    )
-    words = _words(figure)
-    assert {"Cagliari - Genoa", "Roma - Lecce", "34%", "80%", "home win", "away win"} <= words
-    assert "4%" not in words  # it would not fit in its slice: the table has it
