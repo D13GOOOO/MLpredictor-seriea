@@ -54,10 +54,15 @@ model.
 
 ## The design
 
-- **The shirts.** Each club is marked by a square of its shirt's fabric
-  (`seriea.web.kits`): stripes, halves or a plain colour with its collar. They
-  are simplified by hand. The crests are registered trademarks and are not
-  used. A newly promoted club needs a line there, and a test says so.
+- **The emblems.** Each club has one, drawn for this project
+  (`seriea.web.badges`) like a coat of arms: a shield in the club's colours and
+  an old symbol of the club or of its city, such as the wolf of Rome, the lily
+  of Florence, the griffin of Genoa or the ladder of Verona's lords. They are
+  not the official crests, which are registered trademarks, and are not traced
+  from them. The figures are by Lorc, Delapouite, Zajkonur and Skoll, from
+  [game-icons.net](https://game-icons.net/), under
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured. A newly
+  promoted club needs a line there, and a test says so.
 - **Colour belongs to the data.** Blue is always the home side, grey the draw
   and amber the away side, in the list, in the bars and in the scores. There is
   always a number too, for those who cannot tell the colours apart.
@@ -99,11 +104,11 @@ The modules of `seriea.web`:
 - `pages` has a function for each page;
 - `blocks` draws the pieces they are made of, as HTML: the fixture list, the
   tables, the map of the teams;
-- `kits` has the colours of the clubs;
+- `badges` draws the emblems of the clubs;
 - `data` computes the slow results and keeps them.
 
 `tests/test_web_design.py` checks that the pieces show the right numbers, that
-every club has its colours and that names cannot become code. `tests/test_web.py` opens every page without a browser, on a made-up league. It
+every club has its emblem and that names cannot become code. `tests/test_web.py` opens every page without a browser, on a made-up league. It
 checks that each page names author and sources, that opening one writes no
 forecast, that missing data give an explanation and not an error, and that the
 server only listens to this computer.

@@ -22,16 +22,16 @@ from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.labels import choose_sides
 from seriea.models.poisson import TeamStrengths
 from seriea.tables import ITALY, chance
-from seriea.web.kits import swatch
+from seriea.web.badges import badge
 
 RESULT_CLASSES = ("home", "draw", "away")
 """The style of each result: blue, grey and amber, everywhere in the app."""
 
 
-def team(name: str, *, kit_first: bool = True) -> str:
-    """A team: its swatch and its name."""
-    parts = [swatch(name), f'<span class="team-name">{escape(name)}</span>']
-    return f'<span class="team">{"".join(parts if kit_first else parts[::-1])}</span>'
+def team(name: str, *, badge_first: bool = True) -> str:
+    """A team: its emblem and its name."""
+    parts = [badge(name), f'<span class="team-name">{escape(name)}</span>']
+    return f'<span class="team">{"".join(parts if badge_first else parts[::-1])}</span>'
 
 
 def hero(title: str, summary: str, note: str = "", clubs: Sequence[str] = ()) -> str:
@@ -41,10 +41,10 @@ def hero(title: str, summary: str, note: str = "", clubs: Sequence[str] = ()) ->
         title: The title of the page.
         summary: What the page shows, in a sentence or two.
         note: Up to when the data go.
-        clubs: The teams whose colours are shown beside the title.
+        clubs: The teams whose emblems are shown beside the title.
     """
     stamp = f'<p class="hero-note">{escape(note)}</p>' if note else ""
-    wall = f'<div class="wall">{"".join(swatch(club) for club in clubs)}</div>' if clubs else ""
+    wall = f'<div class="wall">{"".join(badge(club) for club in clubs)}</div>' if clubs else ""
     return (
         f'<div class="hero"><div><h1>{escape(title)}</h1><p>{escape(summary)}</p>{stamp}</div>'
         f"{wall}</div>"
@@ -111,7 +111,7 @@ def fixture_row(match: pd.Series, *, chosen: bool) -> str:
     return (
         f'<div class="fixture{" chosen" if chosen else ""}">'
         f'<span class="time">{_time(match)}</span>'
-        f'<span class="side at-home">{team(str(match["home_team"]), kit_first=False)}</span>'
+        f'<span class="side at-home">{team(str(match["home_team"]), badge_first=False)}</span>'
         f'<span class="odds"><span class="numbers">{numbers}</span>{bar(chances)}</span>'
         f'<span class="side">{team(str(match["away_team"]))}</span></div>'
     )
@@ -273,11 +273,11 @@ def strength_map(strengths: TeamStrengths, teams: Sequence[str]) -> str:
         list(zip(across.tolist(), up.tolist(), strict=True)),
         [8.6 * len(name) for name in teams],
         height=18,
-        mark=12,
+        mark=15,
     )
     marks = "".join(
         f'<li class="{side}" style="left:{x / width:.2%};bottom:{y / height:.2%}">'
-        f"{swatch(name)}<span>{escape(name)}</span></li>"
+        f"{badge(name)}<span>{escape(name)}</span></li>"
         for name, x, y, side in zip(teams, across, up, sides, strict=True)
     )
     return (

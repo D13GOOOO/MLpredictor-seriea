@@ -615,7 +615,7 @@ src/seriea/
 │   ├── app.py            the menu
 │   ├── pages.py          what each page shows
 │   ├── blocks.py         the pieces of the pages: fixture list, tables, map
-│   ├── kits.py           the colours of the clubs
+│   ├── badges.py         the emblems of the clubs
 │   └── data.py           the slow results, computed once
 ├── evaluation/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
@@ -801,7 +801,11 @@ Many thanks to the people who keep these resources free.
 
 The typeface of the web app is [Archivo](https://github.com/Omnibus-Type/Archivo),
 by Omnibus-Type, under the SIL Open Font License
-([text](src/seriea/web/static/OFL.txt)).
+([text](src/seriea/web/static/OFL.txt)). The figures on the emblems of the clubs
+are by Lorc, Delapouite, Zajkonur and Skoll, from
+[game-icons.net](https://game-icons.net/), under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured. The
+emblems are not the official crests, which belong to the clubs.
 
 ## Disclaimer
 

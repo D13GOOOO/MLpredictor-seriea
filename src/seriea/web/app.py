@@ -8,12 +8,13 @@ from pathlib import Path
 
 import streamlit as st
 
-from seriea.web import pages
+from seriea.web import badges, pages
 
 HERE = Path(__file__).parent
 
 st.set_page_config(page_icon=str(HERE / "static" / "icon.svg"), layout="wide")
 st.html(HERE / "style.css")
+st.html(f"<style>{badges.stylesheet()}</style>")
 
 menu = {
     "next-round": st.Page(pages.next_round, title="Next round", default=True),

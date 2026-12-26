@@ -23,7 +23,7 @@ from seriea.models.dixon_coles import score_tables
 from seriea.simulation.season import SimulatedSeason
 from seriea.tables import ITALY, chance
 from seriea.upcoming import SeasonOverError, unknown_results
-from seriea.web import blocks, data
+from seriea.web import badges, blocks, data
 
 REPOSITORY = "https://github.com/D13GOOOO/MLpredictor-seriea"
 """Where the code, the documents and the notebooks can be read."""
@@ -396,5 +396,11 @@ those tried and not used.</p>
 <a href="https://doi.org/10.1111/1467-9876.00065">Dixon and Coles (1997)</a> and the ratings that
 Arpad Elo invented for chess. The software is Python, with NumPy, pandas, SciPy and Streamlit. The
 typeface is Archivo, by Omnibus-Type, under the SIL Open Font License.</p>
+<h2>The emblems</h2>
+<p>The emblems of the clubs were drawn for this site, from their colours and from the old symbols
+of the clubs and their cities. They are not the official crests, which belong to the clubs, and
+this site has no link with any of them. {badges.CREDITS}
+(<a href="https://game-icons.net/">game-icons.net</a>,
+<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).</p>
 </div>
 """

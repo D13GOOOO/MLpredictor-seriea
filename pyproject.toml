@@ -51,9 +51,10 @@ seriea = "seriea.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# What the web app needs besides the code: its style, its icon and its font.
+# What the web app needs besides the code: its style, its
+# emblems, its icon and its font.
 [tool.setuptools.package-data]
-"seriea.web" = ["style.css", "static/*"]
+"seriea.web" = ["style.css", "symbols.json", "static/*"]
 
 # --- Tests -------------------------------------------------------------------
 

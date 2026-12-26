@@ -7,7 +7,7 @@ layer: every number comes from the package. It is made of:
 * :mod:`~seriea.web.app`: the program Streamlit runs, just the menu;
 * :mod:`~seriea.web.pages`: what each page shows;
 * :mod:`~seriea.web.blocks`: the pieces of the pages, as HTML;
-* :mod:`~seriea.web.kits`: the colours of the clubs;
+* :mod:`~seriea.web.badges`: the emblems of the clubs;
 * :mod:`~seriea.web.data`: the tables the pages need, computed once and kept.
 
 **The app only reads.** It downloads nothing (that is ``seriea update``) and
