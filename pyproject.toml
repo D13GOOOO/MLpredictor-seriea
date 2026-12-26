@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "serie-a-predictor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Serie A match outcome models and season simulations built on open football data."
 readme = "README.md"
 authors = [{ name = "Diego Guerini" }]

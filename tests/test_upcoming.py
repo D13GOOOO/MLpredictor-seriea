@@ -14,7 +14,7 @@ from seriea.evaluation.backtest import walk_forward
 from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.bookmakers import BookmakerModel
-from seriea.models.past_odds import PastOddsModel
+from seriea.models.calibration import calibrated_past_odds
 from seriea.seasons import Season
 from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
 from tests.helpers import synthetic_league
@@ -107,7 +107,7 @@ def test_results_missing_from_our_table_are_found() -> None:
 def test_the_forecast_is_the_one_of_the_backtest() -> None:
     """Same model, same information: the same probabilities, to the last digit."""
     played, fixtures, league = _league()
-    expected = walk_forward(league, PastOddsModel(), [Season(2012)]).loc[len(played) :]
+    expected = walk_forward(league, calibrated_past_odds(), [Season(2012)]).loc[len(played) :]
 
     forecast = forecast_round(played, fixtures)
 
@@ -142,10 +142,11 @@ def test_without_odds_there_is_a_forecast_all_the_same() -> None:
 
 
 def test_the_absences_correct_the_forecast() -> None:
-    """With the line-ups the forecast is that of "past-odds + absences" in the backtest."""
+    """With the line-ups the forecast is that of the model "+ absences" in the backtest."""
     played, fixtures, league = _league()
     lineups = _lineups(played, out=str(fixtures["home_team"].iloc[0]))
-    model = AbsencesModel(PastOddsModel(), ABSENCE_WEIGHTS["past-odds"], lineups)
+    base = calibrated_past_odds()
+    model = AbsencesModel(base, ABSENCE_WEIGHTS[base.name], lineups)
     expected = walk_forward(league, model, [Season(2012)]).loc[len(played) :]
 
     forecast = forecast_round(played, fixtures, lineups=lineups)

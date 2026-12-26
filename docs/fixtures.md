@@ -39,8 +39,8 @@ It forecasts the next round: the one of the first match still to start.
 Matches postponed to another time are left out, and matches of older rounds
 recovered in the same days are included.
 
-The forecast is that of **past-odds + absences**, the best of our models that
-does not need the match's own odds. Beside it stand the bookmakers'
+The forecast is that of **past-odds + calibration + absences**, the best of our
+models that does not need the match's own odds ([ensembles.md](ensembles.md)). Beside it stand the bookmakers'
 probabilities, once their odds are out, and the share of regulars missing on
 each side ([players.md](players.md)), once the season's line-ups have been
 downloaded.

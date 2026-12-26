@@ -9,12 +9,13 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 14 phases of 18 complete. The project forecasts the next round
+> **Status:** 15 phases of 18 complete. The project forecasts the next round
 > (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
-> both tested on past seasons. Machine learning (phase 10) was tried and adds
-> nothing solid to the best model; next come the combination and calibration of
-> the models (phase 11), then the notebooks and the web app. See the [architecture](#architecture), the
-> [roadmap](#roadmap) and the [first results](#results-so-far).
+> both tested on past seasons. All the planned models are in place: the last step
+> put their draws right and mixed the best one on football data alone with Elo
+> (phase 11). Next come the notebooks and the web app. See the
+> [architecture](#architecture), the [roadmap](#roadmap) and the
+> [results](#results-so-far).
 
 ## Quick start
 
@@ -122,7 +123,7 @@ flowchart TB
         XG["Expected goals<br/>strengths fitted on goals<br/>and chances (xG, shots)"]
         TS["Two-speed<br/>long-run strengths as the<br/>prior of recent ones"]
         PO["Past-odds<br/>strengths from the odds<br/>of earlier matches"]
-        ENS["Ensemble and<br/>recalibration<br/>phase 11"]
+        ENS["Calibration and ensemble<br/>draws put right<br/>two-speed mixed with Elo"]
         BASE ~~~ BOOK ~~~ OL ~~~ POI ~~~ DC
         XG ~~~ TS ~~~ PO ~~~ ENS
     end
@@ -169,8 +170,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,WF,SC,TUNE,MC,TAB,CLI,FT,K1 done
-    class ENS,NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,ENS,WF,SC,TUNE,MC,TAB,CLI,FT,K1 done
+    class NB,WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -245,8 +246,10 @@ interfaces nothing about how a model is fitted.
    - tried on the feature table and not used: **regularised multinomial
      logistic regression** and **gradient-boosted trees**, as corrections of
      past-odds ([docs/learning.md](docs/learning.md));
-   - planned: **ensembles** and **recalibration** (Platt scaling, isotonic
-     regression).
+   - **calibration and ensemble**: past-odds with its probabilities corrected
+     by five numbers, and two-speed mixed with Elo by a *logarithmic pool*
+     (a weighted geometric mean), both fitted by maximum likelihood on other
+     leagues ([docs/ensembles.md](docs/ensembles.md)).
 5. **Evaluation.** A *walk-forward backtest*, the time-series form of
    cross-validation: each season is forecast by a model trained on earlier
    seasons only, and the outcomes are hidden from it. Forecasts are judged
@@ -452,13 +455,13 @@ stayed the same, because branches, pull requests and documents use them.
 |---|---|---|
 | 9. Feature table | Pre-match features for every match (ratings, form, rest days, rolling xG and shots, model outputs, and everything phase 7 brings), each checked for look-ahead: 52 numbers a match, for past and coming matches alike ([docs/features.md](docs/features.md)) | ✅ Done |
 | 10. Machine learning | Regularised logistic regression and gradient boosting on the feature table, as corrections of the past-odds model, with the rules written in advance. Chosen on five leagues, the correction gained 0.00009 ± 0.00005 on six new ones: too little to pass, so it is not used and recent Serie A was not touched ([docs/learning.md](docs/learning.md)) | ✅ Done, negative result |
-| 11. Ensembles and calibration | Combining models (Elo and Poisson err in different ways, which is what an ensemble needs), recalibrating their probabilities (past-odds gives draws too little), final comparison with the bookmakers | ⏭️ Next |
+| 11. Ensembles and calibration | Past-odds with its draws put right, and two-speed mixed with Elo. Chosen on ten leagues, confirmed on five second divisions never used before, then better on Serie A: log loss −0.00123 ± 0.00047 and −0.00340 ± 0.00101. Mixing other models into past-odds does not help ([docs/ensembles.md](docs/ensembles.md)) | ✅ Done |
 
 **Interfaces**
 
 | Phase | Content | Status |
 |---|---|---|
-| 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | Planned |
+| 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | ⏭️ Next |
 | 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
 | 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
 
@@ -587,6 +590,7 @@ src/seriea/
     ├── two_speed.py      long-run strengths corrected by recent form
     ├── past_odds.py      strengths learned from the odds of earlier matches
     ├── absences.py       corrects a forecast for the regulars missing last time
+    ├── calibration.py    puts the draws right; mixes two-speed with Elo
     └── market.py         the market's expected goals; the model + market track
 tests/                offline unit tests (+ opt-in network tests)
 docs/
@@ -600,6 +604,7 @@ docs/
 ├── context.md        the context features, the selection rule and its verdicts
 ├── features.md       the feature table: what is in it, when it is known, how it is checked
 ├── learning.md       machine learning on the feature table: plan, results, why it is not used
+├── ensembles.md      calibration and ensembles: plan, three tests, the two models in use
 ├── evaluation.md     how models are tested, and the results
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
 LICENSE               proprietary portfolio license: free to try, not to reuse
@@ -607,22 +612,24 @@ LICENSE               proprietary portfolio license: free to try, not to reuse
 
 ## Results so far
 
-Walk-forward backtest on the 4,329 Serie A matches from 2015-16 to December
+Walk-forward backtest on the 4,339 Serie A matches from 2015-16 to December
 2026. Every forecast was made by a model that had seen only earlier matches.
 The scores are ranked probability scores, where lower is better:
 
 | Model | RPS |
 |---|---|
-| Bookmakers (average odds, margin removed) | **0.1881** |
-| Past-odds model, corrected for the missing regulars | 0.1896 |
-| Past-odds model (learns from the odds of earlier matches) | 0.1897 |
-| Two-speed model, corrected for the missing regulars | 0.1930 |
-| Two-speed model (best on football data alone) | 0.1933 |
-| Expected goals model | 0.1937 |
-| Dixon–Coles goals model | 0.1940 |
+| Bookmakers (average odds, margin removed) | **0.1882** |
+| Past-odds, calibrated and corrected for the missing regulars (`seriea predict`) | 0.1895 |
+| Past-odds, calibrated | 0.1897 |
+| Past-odds model (learns from the odds of earlier matches) | 0.1898 |
+| Two-speed mixed with Elo, corrected for the missing regulars | 0.1923 |
+| Two-speed mixed with Elo (best on football data alone) | 0.1926 |
+| Two-speed model | 0.1933 |
+| Expected goals model | 0.1938 |
+| Dixon–Coles goals model | 0.1941 |
 | Elo model | 0.1944 |
-| Poisson goals model | 0.1956 |
-| Historical home/draw/away frequencies | 0.2315 |
+| Poisson goals model | 0.1957 |
+| Historical home/draw/away frequencies | 0.2316 |
 | 1/3 each | 0.2357 |
 
 Elo gets most of the way from the naive baselines to the bookmakers, but the
@@ -694,6 +701,14 @@ On six leagues never used for this, it did not hold clearly enough (0.00009 ±
 0.00005, where two standard errors were asked), so it is not used. The odds of
 a team's last matches already contain almost all of it
 ([docs/learning.md](docs/learning.md)).
+
+Phase 11 used the same information better. Past-odds gave balanced matches
+**too few draws** (28.1% against 30.6% observed): five numbers, learned on
+other leagues, bring them to 29.6%. And two-speed is better **mixed with Elo**,
+because the two are wrong in different ways. Both corrections were confirmed on
+43,228 matches of five second divisions before touching Serie A. The best
+forecast is now 0.0013 ± 0.0005 behind the bookmakers, who are still ahead
+([docs/ensembles.md](docs/ensembles.md)).
 
 The details
 are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),

@@ -8,8 +8,9 @@ exactly the probabilities the backtest would give it, so the scores of
 ``seriea evaluate`` say how good these forecasts are.
 
 **Which model.** The best of those that do not need the match's own odds, the
-past-odds model (:mod:`seriea.models.past_odds`), corrected for the missing
-regulars (:mod:`seriea.models.absences`) as well as the moment allows:
+past-odds model (:mod:`seriea.models.past_odds`) with its draws put right
+(:mod:`seriea.models.calibration`), corrected for the missing regulars
+(:mod:`seriea.models.absences`) as well as the moment allows:
 
 * once the squads are announced, about an hour before kick-off, with those;
 * before, with the squads of each side's last match;
@@ -32,7 +33,7 @@ from seriea.evaluation.backtest import Model, Prepared, hide_results
 from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.bookmakers import BookmakerModel, odds_columns
-from seriea.models.past_odds import PastOddsModel
+from seriea.models.calibration import calibrated_past_odds
 
 MAX_ROUND_LENGTH = pd.Timedelta(days=4)
 """A match of the round further than this from the first one was postponed."""
@@ -107,7 +108,7 @@ def forecast_round(
         (``home_missing``, ``away_missing``); and ``squads``, where that share
         was read: ``"announced"``, ``"last match"`` or ``"unknown"``.
     """
-    base = PastOddsModel()
+    base = calibrated_past_odds()
     bookmakers = BookmakerModel("avg")
     table = base.add_features(with_fixtures(matches, fixtures))
     coming = table.index[len(matches) :]

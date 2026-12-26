@@ -11,6 +11,7 @@ from seriea.evaluation.backtest import walk_forward
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.baselines import FrequencyModel
 from seriea.models.bookmakers import BookmakerModel
+from seriea.models.calibration import calibrated_past_odds, two_speed_with_elo
 from seriea.models.past_odds import PastOddsModel
 from seriea.models.two_speed import TwoSpeedModel
 from seriea.seasons import Season
@@ -166,10 +167,18 @@ def test_the_model_says_which_squads_it_uses() -> None:
 
 def test_the_weights_are_the_ones_fixed_in_advance() -> None:
     """Changing them would need a new test on matches never seen (docs/players.md)."""
-    assert {PastOddsModel.name: -0.80, TwoSpeedModel.name: -1.04} == ABSENCE_WEIGHTS
+    past_odds, two_speed = calibrated_past_odds().name, two_speed_with_elo().name
+    assert {
+        PastOddsModel.name: -0.80,
+        TwoSpeedModel.name: -1.04,
+        past_odds: -0.80,  # calibrating a model leaves its weights as they were
+        two_speed: -1.04,
+    } == ABSENCE_WEIGHTS
     assert {
         PastOddsModel.name: -1.42,
         TwoSpeedModel.name: -1.45,
+        past_odds: -1.42,
+        two_speed: -1.45,
         BookmakerModel("avg").name: -0.94,
         BookmakerModel("avg_close").name: -0.56,
     } == SQUAD_WEIGHTS
