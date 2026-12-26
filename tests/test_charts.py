@@ -12,8 +12,22 @@ import pytest
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
-from seriea.charts import SERIES_COLORS, coverage_chart, lines_chart, trend_panels
+from seriea.charts import (
+    SERIES_COLORS,
+    calibration_chart,
+    coverage_chart,
+    gap_chart,
+    lines_chart,
+    places_chart,
+    points_chart,
+    score_chart,
+    strength_map,
+    trend_panels,
+)
 from seriea.data.summary import season_overview
+from seriea.models.poisson import TeamStrengths
+from seriea.models.scores import score_probabilities
+from seriea.simulation.season import SimulatedSeason
 from tests.helpers import synthetic_league
 
 SEASONS = pd.Index([f"{year}-{(year + 1) % 100:02d}" for year in range(2005, 2025)], name="season")
@@ -99,3 +113,131 @@ def test_coverage_chart_shows_the_share_of_each_kind_of_information() -> None:
     assert drawn[0].tolist() == [0, 100, 100]  # the shots, first row
     assert drawn[3].tolist() == [100, 100, 100]  # the odds
     assert {"Shots", "Average odds"} <= _words(figure)
+
+
+def test_score_chart_puts_the_home_goals_on_the_rows() -> None:
+    """The home side is much stronger: 3-0 must be darker than 0-3, not the other way round."""
+    scores = score_probabilities(np.array([2.4]), np.array([0.6]))[0]
+    figure = score_chart(scores, "Inter", "Monza", max_goals=5)
+    drawn = np.asarray(figure.axes[0].images[0].get_array(), dtype=float)
+    np.testing.assert_allclose(drawn, scores[:6, :6])
+    assert drawn[3, 0] > drawn[0, 3]
+    words = _words(figure)
+    assert {"Goals of Inter", "Goals of Monza", f"{scores[2, 0]:.0%}"} <= words
+
+
+def test_strength_map_places_every_team_by_attack_and_defence() -> None:
+    """One named point per team, attack across and defence up."""
+    strengths = TeamStrengths(
+        attack={"Ada": 0.3, "Bea": -0.1, "Cleo": -0.2},
+        defence={"Ada": 0.2, "Bea": 0.1, "Cleo": -0.3},
+        home_advantage=0.2,
+        intercept=0.1,
+    )
+    figure = strength_map(strengths)
+    points = np.asarray(figure.axes[0].collections[0].get_offsets(), dtype=float)
+    np.testing.assert_allclose(points, [[0.3, 0.2], [-0.1, 0.1], [-0.2, -0.3]])
+    assert {"Ada", "Bea", "Cleo"} <= _words(figure)
+
+
+def test_strength_map_can_keep_to_some_teams() -> None:
+    """The model remembers relegated teams too: a map of this season leaves them out."""
+    level = dict.fromkeys(["Ada", "Bea", "Cleo"], 0.0)
+    figure = strength_map(TeamStrengths(level, level, 0.2, 0.1), teams=["Cleo", "Ada"])
+    assert len(np.asarray(figure.axes[0].collections[0].get_offsets())) == 2
+    assert "Bea" not in _words(figure)
+
+
+def _comparison() -> pd.DataFrame:
+    """A comparison of models as ``compare_models`` returns it, best first."""
+    return pd.DataFrame(
+        {
+            "rps": [0.1882, 0.1897, 0.1944],
+            "rps_vs_reference": [0.0, 0.0015, 0.0062],
+            "standard_error": [0.0, 0.0005, 0.0008],
+        },
+        index=pd.Index(["bookmakers (avg)", "past-odds", "elo"], name="model"),
+    )
+
+
+def test_gap_chart_draws_two_standard_errors_around_every_gap() -> None:
+    """The reference is the line at zero, the others are gaps with their uncertainty."""
+    figure = gap_chart(_comparison())
+    axes = figure.axes[0]
+    points = axes.containers[0]
+    np.testing.assert_allclose(points.lines[0].get_xdata(), [0.0015, 0.0062])
+    (bars,) = points.lines[2]
+    ends = [np.asarray(segment)[:, 0].tolist() for segment in bars.get_segments()]
+    np.testing.assert_allclose(ends, [[0.0005, 0.0025], [0.0046, 0.0078]])
+    axes.figure.canvas.draw()
+    assert [label.get_text() for label in axes.get_yticklabels()] == ["past-odds", "elo"]
+    assert "bookmakers (avg)" in " ".join(_words(figure))
+
+
+def test_gap_chart_needs_a_reference() -> None:
+    """Without a reference there are no gaps to draw."""
+    with pytest.raises(ValueError, match="reference"):
+        gap_chart(_comparison()[["rps"]])
+
+
+def test_calibration_chart_skips_the_bands_with_too_few_matches() -> None:
+    """Three matches out of four say nothing about a probability: they are not drawn."""
+    bands = pd.MultiIndex.from_product([["H", "D", "A"], ["20%-30%", "30%-40%"]])
+    table = pd.DataFrame(
+        {
+            "matches": [400, 4, 300, 200, 500, 100],
+            "predicted": [0.25, 0.35, 0.27, 0.32, 0.24, 0.36],
+            "observed": [0.26, 0.75, 0.30, 0.33, 0.22, 0.40],
+        },
+        index=bands.set_names(["outcome", "band"]),
+    )
+    figure = calibration_chart({"elo": table, "past-odds": table}, min_matches=20)
+    assert len(figure.axes) == 2
+    home, draw, away = (group.lines[0] for group in figure.axes[0].containers)
+    np.testing.assert_allclose(_heights(home), [0.26])
+    np.testing.assert_allclose(_heights(draw), [0.30, 0.33])
+    np.testing.assert_allclose(_heights(away), [0.22, 0.40])
+    assert {"elo", "past-odds"} <= _words(figure)
+    legend = {text.get_text() for text in figure.legends[0].get_texts()}
+    assert {"home win", "draw", "away win"} <= legend
+
+
+def _season() -> SimulatedSeason:
+    """Four simulated endings for three teams: Bea wins three times, Ada once."""
+    points = np.array([[70, 80, 30], [72, 75, 31], [71, 79, 28], [81, 78, 35]])
+    return SimulatedSeason(
+        teams=("Ada", "Bea", "Cleo"),
+        played=np.array([20, 20, 20]),
+        current=np.array([35, 40, 15]),
+        points=points,
+        positions=np.array([[2, 1, 3], [2, 1, 3], [2, 1, 3], [1, 2, 3]]),
+    )
+
+
+def test_places_chart_counts_how_often_each_team_ends_in_each_place() -> None:
+    """Best team first; every row adds up to one, since a team always ends somewhere."""
+    figure = places_chart(_season())
+    drawn = np.asarray(figure.axes[0].images[0].get_array(), dtype=float)
+    np.testing.assert_allclose(drawn, [[0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0, 1]])
+    figure.canvas.draw()
+    assert [label.get_text() for label in figure.axes[0].get_yticklabels()] == [
+        "Bea",
+        "Ada",
+        "Cleo",
+    ]
+    assert {"75%", "25%"} <= _words(figure)
+
+
+def test_points_chart_draws_the_average_inside_its_range() -> None:
+    """For each team, best at the top: the points now, the average and the 80% range."""
+    summary = _season().summary()
+    figure = points_chart(summary)
+    axes = figure.axes[0]
+    ranges = axes.containers[0]
+    np.testing.assert_allclose(ranges.lines[0].get_xdata(), summary["expected_points"])
+    (bars,) = ranges.lines[2]
+    ends = [np.asarray(segment)[:, 0].tolist() for segment in bars.get_segments()]
+    np.testing.assert_allclose(ends, summary[["low", "high"]].to_numpy())
+    now = np.asarray(axes.collections[-1].get_offsets(), dtype=float)[:, 0]
+    np.testing.assert_allclose(now, summary["points"])
+    assert axes.yaxis_inverted()
