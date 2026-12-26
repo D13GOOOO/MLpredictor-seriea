@@ -132,6 +132,13 @@ def test_the_map_puts_the_best_teams_at_the_top_right() -> None:
     assert all(0 < value < 100 for place in (inter, parma, roma) for value in place)
 
 
+def test_what_is_wider_than_a_phone_says_so() -> None:
+    """Without a word about it, half of the map looks like the whole map."""
+    even = {"Inter": 0.1, "Roma": -0.1}
+    strengths = TeamStrengths(attack=even, defence=even, home_advantage=0.2, intercept=0.1)
+    assert "Swipe sideways" in _plain(blocks.strength_map(strengths, ["Inter", "Roma"]))
+
+
 def test_text_from_outside_cannot_become_code() -> None:
     """Names are written as text: a "<" stays a "<"."""
     hostile = FIXTURE.where(FIXTURE.index != "home_team", "<img src=x>")
