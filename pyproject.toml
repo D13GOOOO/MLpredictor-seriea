@@ -51,9 +51,13 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Tests that hit the real internet are opt-in: run them with `pytest -m network`.
-addopts = "-ra --strict-markers -m 'not network'"
-markers = ["network: downloads real data from the internet"]
+# Two kinds of tests are opt-in: those that hit the real internet, `pytest -m network`,
+# and those that run the notebooks on the real data, `pytest -m notebooks`.
+addopts = "-ra --strict-markers -m 'not network and not notebooks'"
+markers = [
+    "network: downloads real data from the internet",
+    "notebooks: runs the notebooks from top to bottom, on the data of `seriea update`",
+]
 
 # --- Lint and type checks ----------------------------------------------------
 
