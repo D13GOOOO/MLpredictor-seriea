@@ -39,6 +39,7 @@ def _words(figure: Figure) -> set[str]:
     """Every piece of text written on the figure: titles, labels, ticks, legends."""
     figure.canvas.draw()  # the tick labels are only decided when the figure is drawn
     found = {text.get_text() for text in figure.texts}
+    found |= {text.get_text() for legend in figure.legends for text in legend.get_texts()}
     for axes in figure.axes:
         found |= {axes.get_title(loc=side) for side in ("left", "center")}
         found |= {axes.get_xlabel(), axes.get_ylabel()} | {text.get_text() for text in axes.texts}
@@ -90,21 +91,24 @@ def test_trend_panels_leave_a_gap_where_a_value_is_missing() -> None:
 
 
 def test_lines_chart_names_every_series_and_keeps_the_colours_in_order() -> None:
-    """Two lines close together at the end get a legend, since labels there would overlap."""
+    """Two lines close together at the end get a legend, since labels there would overlap.
+
+    The legend stays outside the chart, where it cannot cover a line.
+    """
     table = pd.DataFrame({"elo": np.linspace(0.20, 0.19, 20), "odds": 0.19}, index=SEASONS)
     figure = lines_chart(table, "RPS by season", "RPS")
     lines = figure.axes[0].lines
     np.testing.assert_allclose(_heights(lines[0]), table["elo"])
     assert [line.get_color() for line in lines[:2]] == list(SERIES_COLORS[:2])
     assert {"elo", "odds", "RPS by season", "RPS"} <= _words(figure)
-    assert figure.axes[0].get_legend() is not None
+    assert len(figure.legends) == 1 and figure.axes[0].get_legend() is None
 
 
 def test_lines_chart_names_well_separated_lines_at_their_ends() -> None:
     """When there is room, the name goes beside the line and no legend is needed."""
     table = pd.DataFrame({"strong": 1700.0, "weak": 1300.0}, index=SEASONS)
     figure = lines_chart(table, "Elo", "rating")
-    assert figure.axes[0].get_legend() is None
+    assert not figure.legends
     assert {"strong", "weak"} <= _words(figure)
 
 

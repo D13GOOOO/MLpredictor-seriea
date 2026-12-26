@@ -100,7 +100,7 @@ def lines_chart(table: pd.DataFrame, title: str, y_label: str) -> Figure:
     """Draw several series on the same axis: ratings of teams, scores of models.
 
     Each line is named beside its end when the ends are far enough apart, and
-    in a legend otherwise.
+    in a legend under the chart otherwise.
 
     Args:
         table: One column per series. The index is the horizontal axis: dates,
@@ -130,7 +130,7 @@ def lines_chart(table: pd.DataFrame, title: str, y_label: str) -> Figure:
     ends = {str(name): float(values.dropna().iloc[-1]) for name, values in table.items()}
     gaps = np.diff(sorted(ends.values()))
     if len(ends) > 1 and gaps.min() < 0.07 * (high - low):
-        axes.legend(frameon=False, labelcolor=INK, ncols=len(ends), loc="best")
+        _legend_below(figure, axes)
     elif len(ends) > 1:
         for name, end in ends.items():
             axes.annotate(
@@ -248,6 +248,7 @@ def gap_chart(comparison: pd.DataFrame) -> Figure:
             str(comparison.index[itself][0]), (0, 1), xycoords=("data", "axes fraction"),
             xytext=(4, -2), textcoords="offset points", va="top", color=MUTED, fontsize=9,
         )  # fmt: skip
+    axes.set_ylim(top=-0.9)  # room for the name of the reference
     axes.errorbar(
         others["rps_vs_reference"], range(len(others)), xerr=2 * others["standard_error"],
         fmt="o", markersize=8, color=SERIES_COLORS[0], linewidth=2,
@@ -289,10 +290,7 @@ def calibration_chart(tables: Mapping[str, pd.DataFrame], min_matches: int = 30)
         axes.xaxis.set_major_formatter("{x:.0%}")
         axes.yaxis.set_major_formatter("{x:.0%}")
         axes.label_outer()
-    handles, labels = panels[0].get_legend_handles_labels()
-    figure.legend(
-        handles, labels, loc="outside lower center", ncols=3, frameon=False, labelcolor=INK
-    )
+    _legend_below(figure, panels[0])
     return figure
 
 
@@ -342,7 +340,7 @@ def points_chart(summary: pd.DataFrame) -> Figure:
         markersize=8, color=SERIES_COLORS[0], linewidth=2, label="at the end (80% range)",
     )  # fmt: skip
     axes.scatter(summary["points"], rows, s=55, color=SERIES_COLORS[1], label="today", zorder=3)
-    figure.legend(loc="outside lower center", ncols=2, frameon=False, labelcolor=INK)
+    _legend_below(figure, axes)
     return figure
 
 
@@ -355,6 +353,15 @@ def _rows_figure(names: Sequence[str], title: str, x_label: str) -> tuple[Figure
     axes.set_yticks(range(len(names)), names)
     axes.set_ylim(len(names) - 0.4, -0.6)
     return figure, axes
+
+
+def _legend_below(figure: Figure, axes: Axes) -> None:
+    """Name the series of ``axes`` under the whole figure, where no line can be covered."""
+    handles, labels = axes.get_legend_handles_labels()
+    figure.legend(
+        handles, labels, loc="outside lower center", ncols=len(labels), frameon=False,
+        labelcolor=INK,
+    )  # fmt: skip
 
 
 def _write_shares(axes: Axes, shares: np.ndarray, smallest: float) -> None:
