@@ -28,6 +28,7 @@ is enough to see a figure returned by the last line of a cell.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -63,6 +64,9 @@ COVERAGE_NAMES: Mapping[str, str] = {
     "pinnacle_close_%": "Pinnacle closing odds",
 }
 """The columns of the season overview that say how much is known, and their plain names."""
+
+Box = tuple[float, float, float, float]
+"""A rectangle: its left, bottom, right and top."""
 
 OUTCOME_NAMES: Mapping[str, str] = {"H": "home win", "D": "draw", "A": "away win"}
 """The results as people say them."""
@@ -249,7 +253,7 @@ def strength_map(strengths: TeamStrengths, teams: Sequence[str] | None = None) -
     axes.axvline(0, color=MUTED, linewidth=0.8)
     axes.scatter(attack, defence, s=55, color=SERIES_COLORS[0], edgecolor=SURFACE, zorder=3)
     axes.margins(0.12)
-    _name_points(axes, attack, defence, names)
+    _name_points(figure, axes, attack, defence, names)
     return figure
 
 
@@ -409,28 +413,61 @@ def _write_shares(axes: Axes, shares: np.ndarray, smallest: float) -> None:
 
 
 def _name_points(
-    axes: Axes, across: Sequence[float], up: Sequence[float], names: Sequence[str]
+    figure: Figure,
+    axes: Axes,
+    across: Sequence[float],
+    up: Sequence[float],
+    names: Sequence[str],
 ) -> None:
-    """Write each name beside its point, on the side with more room.
+    """Write each name beside its point, where it covers nothing.
 
-    Teams of similar strength have points close together. The name goes to
-    the right, unless another point lies just there and there is none to the left.
+    Teams of similar strength have points close together. Each name tries the
+    right of its point, then the left, above and below, and takes the first
+    place free of the other points and of the names already written. If all
+    are taken, it stays on the right.
     """
-    width = np.ptp(axes.get_xlim())
-    height = np.ptp(axes.get_ylim())
-    for x, y, name in zip(across, up, names, strict=True):
-        beside = [
-            (other - x) / width
-            for other, level in zip(across, up, strict=True)
-            if other != x and abs(level - y) < 0.035 * height
+    # Everything in printer's points, the unit of the text. The axes take up
+    # about 85% of the figure: a rough measure is enough to choose a side.
+    size = 0.85 * 72 * np.asarray(figure.get_size_inches())
+    points = np.column_stack(
+        [
+            np.asarray(across, dtype=float) / np.ptp(axes.get_xlim()) * size[0],
+            np.asarray(up, dtype=float) / np.ptp(axes.get_ylim()) * size[1],
         ]
-        crowded_right = any(0 <= distance < 0.16 for distance in beside)
-        crowded_left = any(-0.16 < distance < 0 for distance in beside)
-        left = crowded_right and not crowded_left
+    )
+    taken = [(x - 4, y - 4, x + 4, y + 4) for x, y in points]
+    for number, name in enumerate(names):
+        long, tall = 5.8 * len(name), 11.0
+        x, y = points[number]
+        places: list[tuple[tuple[float, float], Literal["left", "right", "center"]]] = [
+            ((7, 0), "left"),
+            ((-7, 0), "right"),
+            ((0, 11), "center"),
+            ((0, -11), "center"),
+        ]
+        start = {"left": 0.0, "right": -long, "center": -long / 2}
+        boxes = []
+        for (dx, dy), side in places:
+            left, bottom = x + dx + start[side], y + dy - tall / 2
+            boxes.append((left, bottom, left + long, bottom + tall))
+        others = taken[:number] + taken[number + 1 :]
+        free = (
+            place
+            for place, box in enumerate(boxes)
+            if not any(_overlap(box, other) for other in others)
+        )
+        best = next(free, 0)
+        taken.append(boxes[best])
+        offset, side = places[best]
         axes.annotate(
-            name, (x, y), xytext=(-7 if left else 7, 0), textcoords="offset points",
-            ha="right" if left else "left", va="center", color=INK, fontsize=9,
+            name, (across[number], up[number]), xytext=offset, textcoords="offset points",
+            ha=side, va="center", color=INK, fontsize=9,
         )  # fmt: skip
+
+
+def _overlap(one: Box, other: Box) -> bool:
+    """Whether two rectangles, given as left, bottom, right and top, share any space."""
+    return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
 
 
 def _dress(axes: Axes, title: str, x_label: str = "", y_label: str = "") -> None:

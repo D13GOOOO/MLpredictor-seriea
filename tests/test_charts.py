@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.axes import Axes
-from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.container import ErrorbarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -173,9 +172,8 @@ def test_strength_map_keeps_the_names_of_similar_teams_apart() -> None:
     attack = dict(zip(names, [-0.09, -0.06, -0.14, -0.25, 0.58, -0.41], strict=True))
     defence = dict(zip(names, [-0.172, -0.168, -0.113, -0.178, 0.40, -0.25], strict=True))
     figure = strength_map(TeamStrengths(attack, defence, 0.2, 0.1))
-    canvas = FigureCanvasAgg(figure)
-    canvas.draw()
-    boxes = [text.get_window_extent(canvas.get_renderer()) for text in figure.axes[0].texts]
+    figure.canvas.draw()
+    boxes = [text.get_window_extent() for text in figure.axes[0].texts]
     assert len(boxes) == len(names)
     for number, box in enumerate(boxes):
         assert not any(box.overlaps(other) for other in boxes[:number])

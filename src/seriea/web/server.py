@@ -2,11 +2,12 @@
 
 Streamlit is made to share pages with colleagues, and its usual settings show
 it: it answers to any device on the same network, sends statistics on its use
-to its makers and, the first time, asks for an email address. Here none of
-this is wanted. The app is for whoever runs it, and part of what it shows
-comes from sources that do not allow passing their data on. So
-:func:`run` gives its own settings on the command line, where they win over
-any configuration file.
+to its makers and, the first time, asks for an email address. If it finds a
+coding assistant on the computer, it also offers to install files for it, with
+a button on the page. Here none of this is wanted. The app is for whoever runs
+it, and part of what it shows comes from sources that do not allow passing
+their data on. So :func:`run` gives its own settings on the command line, where
+they win over any configuration file.
 """
 
 from __future__ import annotations
@@ -23,9 +24,11 @@ SETTINGS: tuple[str, ...] = (
     "--server.address=127.0.0.1",  # only this computer can open it
     "--browser.gatherUsageStats=false",
     "--server.showEmailPrompt=false",
+    "--logger.hideWelcomeMessage=true",  # and with it the offer to install files
     "--server.fileWatcherType=none",  # the code does not change while it runs
     "--client.toolbarMode=minimal",  # no button to publish it online
     "--theme.base=light",  # the charts are drawn on white
+    "--theme.primaryColor=#257de0",  # the blue of the charts
 )
 """The settings that do not depend on the user."""
 

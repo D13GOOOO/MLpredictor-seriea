@@ -34,7 +34,7 @@ Stamp = tuple[float, ...]
 
 _TABLES = ("matches.parquet", "fixtures.parquet", "lineups.parquet")
 
-_SLOW = "Reading thirty years of matches... (about a minute, only the first time)"
+_SLOW = "Reading thirty years of matches... (up to a minute, only the first time)"
 
 
 def now() -> pd.Timestamp:

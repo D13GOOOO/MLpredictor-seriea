@@ -342,6 +342,7 @@ def cmd_web(args: argparse.Namespace) -> int:
     It serves the pages to this computer only, until it is stopped with
     Ctrl+C (see :mod:`seriea.web`).
     """
+    print(f"The web app is at http://127.0.0.1:{args.port} (Ctrl+C to stop it)", flush=True)
     server.run(args.port)
     return 0
 

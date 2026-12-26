@@ -211,6 +211,7 @@ def teams() -> None:
         st.dataframe(
             pd.DataFrame({"team": ranking.index, "Elo": ranking.round().astype(int)}),
             hide_index=True,
+            height="content",
         )
 
 
