@@ -67,6 +67,14 @@ def small_print(sentences: Sequence[str]) -> str:
     return f'<p class="small-print">{escape(" ".join(sentences))}</p>'
 
 
+def _wide(content: str) -> str:
+    """Something wider than a phone: it scrolls sideways, and there the page says so."""
+    return (
+        '<div class="wide"><p class="swipe">Swipe sideways to see it all.</p>'
+        f'<div class="scroll">{content}</div></div>'
+    )
+
+
 def day_title(kickoff: pd.Timestamp) -> str:
     """The day that opens a group of matches."""
     day = kickoff.tz_convert(ITALY)
@@ -220,13 +228,13 @@ def season_table(summary: pd.DataFrame) -> str:
             f'<td class="range">{reach}<span class="between">{line["low"]:.0f} to '
             f"{line['high']:.0f}</span></td>{cells}</tr>"
         )
-    return (
-        '<div class="scroll"><table class="season"><thead><tr><td></td><th scope="col">Team</th>'
+    return _wide(
+        '<table class="season"><thead><tr><td></td><th scope="col">Team</th>'
         '<th scope="col" class="number">Points now</th>'
         '<th scope="col" class="number">Points at the end</th>'
         '<th scope="col">Likely range</th><th scope="col">Title</th>'
         '<th scope="col">Top four</th><th scope="col">Top six</th>'
-        f'<th scope="col">Relegation</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+        f'<th scope="col">Relegation</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
     )
 
 
@@ -249,9 +257,9 @@ def places_grid(teams: Sequence[str], shares: np.ndarray) -> str:
         + "</tr>"
         for name, line in zip(teams, shares, strict=True)
     )
-    return (
-        '<div class="scroll"><table class="scores places"><thead><tr><td></td>'
-        f"{head}</tr></thead><tbody>{rows}</tbody></table></div>"
+    return _wide(
+        '<table class="scores places"><thead><tr><td></td>'
+        f"{head}</tr></thead><tbody>{rows}</tbody></table>"
     )
 
 
@@ -280,15 +288,15 @@ def strength_map(strengths: TeamStrengths, teams: Sequence[str]) -> str:
         f"{badge(name)}<span>{escape(name)}</span></li>"
         for name, x, y, side in zip(teams, across, up, sides, strict=True)
     )
-    return (
-        '<div class="scroll"><div class="map">'
+    return _wide(
+        '<div class="map">'
         f'<i class="upright" style="left:{middle / width:.2%}"></i>'
         f'<i class="level" style="bottom:{level / height:.2%}"></i>'
         '<span class="corner top left">Scores little, concedes little</span>'
         '<span class="corner top right">Scores a lot, concedes little</span>'
         '<span class="corner bottom left">Scores little, concedes a lot</span>'
         '<span class="corner bottom right">Scores a lot, concedes a lot</span>'
-        f"<ul>{marks}</ul></div></div>"
+        f"<ul>{marks}</ul></div>"
     )
 
 

@@ -61,6 +61,12 @@
   white-space: nowrap;
 }
 .scroll { overflow-x: auto; }
+.scroll .season { min-width: 960px; }
+
+/* Shown only where there is not enough room for the 960 pixels. */
+.wide { container-type: inline-size; }
+.stHtml .swipe { display: none; margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
+@container (max-width: 959px) { .stHtml .swipe { display: block; } }
 
 /* --- The top ------------------------------------------------------------- */
 
