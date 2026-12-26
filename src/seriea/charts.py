@@ -35,6 +35,10 @@ from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
+from seriea.forecasts import RESULTS
+from seriea.models.poisson import TeamStrengths
+from seriea.simulation.season import SimulatedSeason
+
 SERIES_COLORS: tuple[str, ...] = ("#257de0", "#f47230", "#00b894", "#f2a600")
 """The colours of the series, always used in this order: blue, orange, aqua, yellow.
 
@@ -59,6 +63,9 @@ COVERAGE_NAMES: Mapping[str, str] = {
     "pinnacle_close_%": "Pinnacle closing odds",
 }
 """The columns of the season overview that say how much is known, and their plain names."""
+
+OUTCOME_NAMES: Mapping[str, str] = {"H": "home win", "D": "draw", "A": "away win"}
+"""The results as people say them."""
 
 _WIDTH = 9.0
 """The width of a figure in inches: about that of the text in a notebook."""
@@ -154,6 +161,234 @@ def coverage_chart(overview: pd.DataFrame) -> Figure:
     bar = figure.colorbar(image, ax=axes, format="%d%%", ticks=[0, 50, 100])
     bar.outline.set_visible(False)
     return figure
+
+
+def score_chart(scores: np.ndarray, home: str, away: str, max_goals: int = 5) -> Figure:
+    """Draw how likely each score of a match is.
+
+    Args:
+        scores: The score table of one match, as
+            :func:`seriea.models.scores.score_probabilities` gives it:
+            ``scores[h, a]`` is the probability of ``h``-``a``. A table of
+            observed frequencies in the same shape works too.
+        home: The home side.
+        away: The away side.
+        max_goals: The largest number of goals to show. Higher scores are too
+            rare to see.
+    """
+    shown = scores[: max_goals + 1, : max_goals + 1]
+    figure = Figure(figsize=(5.6, 4.4), layout="constrained", facecolor=SURFACE)
+    axes = figure.subplots()
+    _dress(axes, f"{home} - {away}: the scores", f"Goals of {away}", f"Goals of {home}")
+    axes.imshow(shown, cmap=SHADES, vmin=0, aspect="auto")
+    _separate_cells(axes, shown.shape)
+    axes.set_xticks(range(shown.shape[1]))
+    axes.set_yticks(range(shown.shape[0]))
+    _write_shares(axes, shown, smallest=0.005)
+    return figure
+
+
+def strength_map(strengths: TeamStrengths, teams: Sequence[str] | None = None) -> Figure:
+    """Draw each team as a point: how well it attacks and how well it defends.
+
+    The best teams are at the top right. The strengths are on the scale of
+    the model: 0 is an average team, and 0.1 more in attack means about 10%
+    more goals scored.
+
+    Args:
+        strengths: The fitted strengths.
+        teams: The teams to show; all those of the model if omitted.
+    """
+    names = list(strengths.attack) if teams is None else list(teams)
+    attack = [strengths.attack[team] for team in names]
+    defence = [strengths.defence[team] for team in names]
+    figure = Figure(figsize=(7.5, 5.6), layout="constrained", facecolor=SURFACE)
+    axes = figure.subplots()
+    _dress(
+        axes,
+        "Attack and defence of each team",
+        "Attack (to the right: scores more)",
+        "Defence (higher: concedes less)",
+    )
+    axes.axhline(0, color=MUTED, linewidth=0.8)
+    axes.axvline(0, color=MUTED, linewidth=0.8)
+    axes.scatter(attack, defence, s=55, color=SERIES_COLORS[0], edgecolor=SURFACE, zorder=3)
+    axes.margins(0.12)
+    _name_points(axes, attack, defence, names)
+    return figure
+
+
+def gap_chart(comparison: pd.DataFrame) -> Figure:
+    """Draw how far each model is from the reference, with its uncertainty.
+
+    Args:
+        comparison: The table of :func:`seriea.evaluation.report.compare_models`,
+            made with a reference. Leave out the models far behind, which would
+            squeeze the interesting ones together.
+
+    Returns:
+        One row per model, best at the top. The bar covers two standard errors
+        on each side: where it touches the dashed line of the reference, the
+        gap could be luck.
+
+    Raises:
+        ValueError: If the table was made without a reference.
+    """
+    if "rps_vs_reference" not in comparison:
+        raise ValueError("The comparison was made without a reference model")
+    # The reference is the only model at no distance from itself, without error.
+    itself = (comparison["rps_vs_reference"] == 0) & (comparison["standard_error"] == 0)
+    others = comparison[~itself]
+    figure, axes = _rows_figure(
+        list(others.index), "How far from the reference, in RPS", "RPS more than the reference"
+    )
+    axes.axvline(0, color=MUTED, linewidth=1.5, linestyle=(0, (4, 3)))
+    if itself.any():
+        axes.annotate(
+            str(comparison.index[itself][0]), (0, 1), xycoords=("data", "axes fraction"),
+            xytext=(4, -2), textcoords="offset points", va="top", color=MUTED, fontsize=9,
+        )  # fmt: skip
+    axes.errorbar(
+        others["rps_vs_reference"], range(len(others)), xerr=2 * others["standard_error"],
+        fmt="o", markersize=8, color=SERIES_COLORS[0], linewidth=2,
+    )  # fmt: skip
+    return figure
+
+
+def calibration_chart(tables: Mapping[str, pd.DataFrame], min_matches: int = 30) -> Figure:
+    """Draw how often things happened against how likely they were said to be.
+
+    A model whose 30% happens 30% of the time has its points on the diagonal.
+    Above it, the outcome happens more often than the model says; below, less.
+
+    Args:
+        tables: For each model, its table from
+            :func:`seriea.evaluation.metrics.calibration_table`.
+        min_matches: Bands with fewer matches are left out: their frequency
+            is mostly chance.
+
+    Returns:
+        A panel per model. The bars are two standard errors of the observed
+        frequency: how far from the diagonal chance alone could take it.
+    """
+    figure = Figure(figsize=(_WIDTH, 4.6), layout="constrained", facecolor=SURFACE)
+    panels = figure.subplots(1, len(tables), squeeze=False, sharex=True, sharey=True)[0]
+    for axes, (name, table) in zip(panels, tables.items(), strict=True):
+        _dress(axes, name, "Probability given", "How often it happened")
+        axes.plot([0, 1], [0, 1], color=MUTED, linewidth=1.5, linestyle=(0, (4, 3)))
+        for color, outcome in zip(SERIES_COLORS, RESULTS, strict=False):
+            bands = table.loc[outcome]
+            bands = bands[bands["matches"] >= min_matches]
+            share = bands["observed"]
+            error = 2 * np.sqrt(share * (1 - share) / bands["matches"])
+            axes.errorbar(
+                bands["predicted"], share, yerr=error, fmt="o-", markersize=6, linewidth=1.5,
+                color=color, label=OUTCOME_NAMES[outcome],
+            )  # fmt: skip
+        axes.set_aspect("equal")
+        axes.xaxis.set_major_formatter("{x:.0%}")
+        axes.yaxis.set_major_formatter("{x:.0%}")
+        axes.label_outer()
+    handles, labels = panels[0].get_legend_handles_labels()
+    figure.legend(
+        handles, labels, loc="outside lower center", ncols=3, frameon=False, labelcolor=INK
+    )
+    return figure
+
+
+def places_chart(season: SimulatedSeason) -> Figure:
+    """Draw how likely each team is to end in each place of the table.
+
+    Args:
+        season: The simulated season (:mod:`seriea.simulation.season`).
+
+    Returns:
+        A row per team, the best at the top, and a column per place. The
+        darker the cell, the more simulated seasons ended that way; shares
+        under 5% are coloured but not written.
+    """
+    count = len(season.teams)
+    order = [season.teams.index(team) for team in season.summary().index]
+    places = np.arange(1, count + 1)
+    shares = (season.positions[:, order, None] == places).mean(axis=0)
+    figure = Figure(figsize=(_WIDTH, 1.2 + 0.29 * count), layout="constrained", facecolor=SURFACE)
+    axes = figure.subplots()
+    _dress(axes, "The chances of each final place", "Final place")
+    axes.imshow(shares, cmap=SHADES, vmin=0, aspect="auto")
+    _separate_cells(axes, shares.shape)
+    axes.set_xticks(places - 1, [str(place) for place in places])
+    axes.set_yticks(range(count), [season.teams[team] for team in order])
+    _write_shares(axes, shares, smallest=0.05)
+    return figure
+
+
+def points_chart(summary: pd.DataFrame) -> Figure:
+    """Draw the points each team has now and those it may end with.
+
+    Args:
+        summary: The table of
+            :meth:`seriea.simulation.season.SimulatedSeason.summary`.
+
+    Returns:
+        One row per team, the best at the top: a blue point for the average
+        final points, a bar for the range that holds 80% of the simulated
+        seasons, and an orange point for the points of today.
+    """
+    figure, axes = _rows_figure(list(summary.index), "Points today and at the end", "Points")
+    rows = np.arange(len(summary))
+    expected = summary["expected_points"]
+    axes.errorbar(
+        expected, rows, xerr=[expected - summary["low"], summary["high"] - expected], fmt="o",
+        markersize=8, color=SERIES_COLORS[0], linewidth=2, label="at the end (80% range)",
+    )  # fmt: skip
+    axes.scatter(summary["points"], rows, s=55, color=SERIES_COLORS[1], label="today", zorder=3)
+    figure.legend(loc="outside lower center", ncols=2, frameon=False, labelcolor=INK)
+    return figure
+
+
+def _rows_figure(names: Sequence[str], title: str, x_label: str) -> tuple[Figure, Axes]:
+    """A figure with a named row for each team or model, the first at the top."""
+    height = 1.3 + 0.3 * len(names)
+    figure = Figure(figsize=(_WIDTH, height), layout="constrained", facecolor=SURFACE)
+    axes = figure.subplots()
+    _dress(axes, title, x_label)
+    axes.set_yticks(range(len(names)), names)
+    axes.set_ylim(len(names) - 0.4, -0.6)
+    return figure, axes
+
+
+def _write_shares(axes: Axes, shares: np.ndarray, smallest: float) -> None:
+    """Write in each cell its share, from ``smallest`` up, in the ink that can be read on it."""
+    dark = 0.45 * shares.max()  # beyond this the cell is dark enough for white
+    for (row, column), share in np.ndenumerate(shares):
+        if share >= smallest:
+            ink = SURFACE if share > dark else INK
+            axes.text(column, row, f"{share:.0%}", ha="center", va="center", color=ink, fontsize=8)
+
+
+def _name_points(
+    axes: Axes, across: Sequence[float], up: Sequence[float], names: Sequence[str]
+) -> None:
+    """Write each name beside its point, on the side with more room.
+
+    Teams of similar strength have points close together. The name goes to
+    the right, unless another point lies just there and there is none to the left.
+    """
+    width = np.ptp(axes.get_xlim())
+    height = np.ptp(axes.get_ylim())
+    for x, y, name in zip(across, up, names, strict=True):
+        beside = [
+            (other - x) / width
+            for other, level in zip(across, up, strict=True)
+            if other != x and abs(level - y) < 0.035 * height
+        ]
+        crowded_right = any(0 <= distance < 0.16 for distance in beside)
+        crowded_left = any(-0.16 < distance < 0 for distance in beside)
+        left = crowded_right and not crowded_left
+        axes.annotate(
+            name, (x, y), xytext=(-7 if left else 7, 0), textcoords="offset points",
+            ha="right" if left else "left", va="center", color=INK, fontsize=9,
+        )  # fmt: skip
 
 
 def _dress(axes: Axes, title: str, x_label: str = "", y_label: str = "") -> None:

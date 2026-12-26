@@ -9,6 +9,8 @@ draw is refused instead of producing something misleading.
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.axes import Axes
+from matplotlib.container import ErrorbarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
@@ -49,6 +51,21 @@ def _words(figure: Figure) -> set[str]:
 def _heights(line: Line2D) -> np.ndarray:
     """The values a line was drawn from."""
     return np.asarray(line.get_ydata(), dtype=float)
+
+
+def _with_errors(axes: Axes, number: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """The points of a series drawn with error bars, and the two ends of each bar.
+
+    Both have a row per point; the points as (across, up), the ends only along
+    the direction of the bar.
+    """
+    drawn = axes.containers[number]
+    assert isinstance(drawn, ErrorbarContainer)
+    points, _, (bars,) = drawn.lines
+    assert points is not None
+    ends = np.array([np.asarray(segment, dtype=float) for segment in bars.get_segments()])
+    along = 0 if np.ptp(ends[0][:, 0]) else 1
+    return np.asarray(points.get_xydata(), dtype=float), ends[:, :, along]
 
 
 def test_trend_panels_draw_each_column_in_its_own_panel() -> None:
@@ -164,11 +181,9 @@ def test_gap_chart_draws_two_standard_errors_around_every_gap() -> None:
     """The reference is the line at zero, the others are gaps with their uncertainty."""
     figure = gap_chart(_comparison())
     axes = figure.axes[0]
-    points = axes.containers[0]
-    np.testing.assert_allclose(points.lines[0].get_xdata(), [0.0015, 0.0062])
-    (bars,) = points.lines[2]
-    ends = [np.asarray(segment)[:, 0].tolist() for segment in bars.get_segments()]
-    np.testing.assert_allclose(ends, [[0.0005, 0.0025], [0.0046, 0.0078]])
+    points, ends = _with_errors(axes)
+    np.testing.assert_allclose(points[:, 0], np.array([0.0015, 0.0062]))
+    np.testing.assert_allclose(ends, np.array([[0.0005, 0.0025], [0.0046, 0.0078]]))
     axes.figure.canvas.draw()
     assert [label.get_text() for label in axes.get_yticklabels()] == ["past-odds", "elo"]
     assert "bookmakers (avg)" in " ".join(_words(figure))
@@ -193,10 +208,10 @@ def test_calibration_chart_skips_the_bands_with_too_few_matches() -> None:
     )
     figure = calibration_chart({"elo": table, "past-odds": table}, min_matches=20)
     assert len(figure.axes) == 2
-    home, draw, away = (group.lines[0] for group in figure.axes[0].containers)
-    np.testing.assert_allclose(_heights(home), [0.26])
-    np.testing.assert_allclose(_heights(draw), [0.30, 0.33])
-    np.testing.assert_allclose(_heights(away), [0.22, 0.40])
+    home, draw, away = (_with_errors(figure.axes[0], number)[0][:, 1] for number in range(3))
+    np.testing.assert_allclose(home, np.array([0.26]))
+    np.testing.assert_allclose(draw, np.array([0.30, 0.33]))
+    np.testing.assert_allclose(away, np.array([0.22, 0.40]))
     assert {"elo", "past-odds"} <= _words(figure)
     legend = {text.get_text() for text in figure.legends[0].get_texts()}
     assert {"home win", "draw", "away win"} <= legend
@@ -218,7 +233,7 @@ def test_places_chart_counts_how_often_each_team_ends_in_each_place() -> None:
     """Best team first; every row adds up to one, since a team always ends somewhere."""
     figure = places_chart(_season())
     drawn = np.asarray(figure.axes[0].images[0].get_array(), dtype=float)
-    np.testing.assert_allclose(drawn, [[0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0, 1]])
+    np.testing.assert_allclose(drawn, np.array([[0.75, 0.25, 0], [0.25, 0.75, 0], [0, 0, 1.0]]))
     figure.canvas.draw()
     assert [label.get_text() for label in figure.axes[0].get_yticklabels()] == [
         "Bea",
@@ -233,11 +248,9 @@ def test_points_chart_draws_the_average_inside_its_range() -> None:
     summary = _season().summary()
     figure = points_chart(summary)
     axes = figure.axes[0]
-    ranges = axes.containers[0]
-    np.testing.assert_allclose(ranges.lines[0].get_xdata(), summary["expected_points"])
-    (bars,) = ranges.lines[2]
-    ends = [np.asarray(segment)[:, 0].tolist() for segment in bars.get_segments()]
-    np.testing.assert_allclose(ends, summary[["low", "high"]].to_numpy())
+    points, ends = _with_errors(axes)
+    np.testing.assert_allclose(points[:, 0], summary["expected_points"].to_numpy(dtype=float))
+    np.testing.assert_allclose(ends, summary[["low", "high"]].to_numpy(dtype=float))
     now = np.asarray(axes.collections[-1].get_offsets(), dtype=float)[:, 0]
-    np.testing.assert_allclose(now, summary["points"])
+    np.testing.assert_allclose(now, summary["points"].to_numpy(dtype=float))
     assert axes.yaxis_inverted()
