@@ -9,7 +9,7 @@ from seriea.models.past_odds import PastOddsModel
 from seriea.models.poisson import GOAL_COLUMNS, TeamStrengths
 from seriea.models.scores import dixon_coles_correction, result_probabilities, score_probabilities
 from seriea.simulation.backtest import backtest_simulation, crps, simulation_report
-from seriea.simulation.season import draw_scores, simulate, simulate_rest
+from seriea.simulation.season import draw_scores, simulate, simulate_rest, strengths_today
 from tests.helpers import synthetic_league
 
 TEAMS = ["Ada", "Bea", "Cleo", "Dina", "Eva", "Fia"]
@@ -176,3 +176,23 @@ def test_the_report_compares_with_the_table_alone() -> None:
     ours, points_only = report["crps"].tolist()
     assert ours < points_only
     assert {"inside_80", "title", "top_4", "relegation"} <= set(report.columns)
+
+
+def test_the_strengths_can_be_computed_once_and_used_again() -> None:
+    """They take most of the time: an app that has them already need not wait twice."""
+    league = synthetic_league(seasons=2)
+    season = league[league["season"] == league["season"].iloc[-1]]
+    played = league.iloc[:-10]
+    fixtures = season[["season", "home_team", "away_team"]].assign(
+        kickoff=season["date"].dt.tz_localize("UTC")
+    )
+    now = league["date"].iloc[-10].tz_localize("UTC")
+
+    today = strengths_today(played, fixtures, now)
+    assert set(season["home_team"]) <= set(today.strengths.attack)
+    assert today.week <= now.tz_localize(None) < today.week + pd.Timedelta(days=7)
+
+    again = simulate_rest(played, fixtures, now, simulations=100, today=today).summary()
+    pd.testing.assert_frame_equal(
+        again, simulate_rest(played, fixtures, now, simulations=100).summary()
+    )

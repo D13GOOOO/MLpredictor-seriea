@@ -13,8 +13,9 @@ import pytest
 
 from seriea.evaluation.backtest import walk_forward
 from seriea.evaluation.metrics import score_forecast
-from seriea.models.dixon_coles import RHO_COLUMN, DixonColesModel
+from seriea.models.dixon_coles import RHO_COLUMN, DixonColesModel, score_tables
 from seriea.models.poisson import GOAL_COLUMNS, PoissonModel
+from seriea.models.scores import result_probabilities
 from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
@@ -109,3 +110,19 @@ def test_missing_covariate_columns_are_reported() -> None:
     """A covariate needs its two columns, home_<name> and away_<name>, in the table."""
     with pytest.raises(ValueError, match="home_rest"):
         DixonColesModel(covariates=("rest",)).add_features(synthetic_league(seasons=1))
+
+
+def test_the_score_tables_are_those_behind_the_forecast() -> None:
+    """Adding up the scores of a match gives back the model's home win, draw and away win."""
+    table = pd.DataFrame(
+        {
+            "home_goals_expected": [1.6, 3.9],
+            "away_goals_expected": [1.1, 0.3],
+            RHO_COLUMN: [-0.06, -0.9],  # the second is out of range for so uneven a match
+        }
+    )
+    scores = score_tables(table)
+    assert (scores >= 0).all()
+    np.testing.assert_allclose(
+        result_probabilities(scores), DixonColesModel().predict(table).to_numpy()
+    )

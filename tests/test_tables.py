@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+
 from seriea.tables import forecast_table, season_table
 
 
@@ -39,10 +40,14 @@ def test_columns_without_a_single_value_are_left_out() -> None:
     forecast = _forecast()
     assert forecast_table(forecast).columns.tolist() == ["kick-off", "match", "1", "X", "2"]
 
-    odds = {"bookmakers_home": 0.4, "bookmakers_draw": 0.3, "bookmakers_away": 0.3}
-    for column, value in {**odds, "home_missing": 0.12, "squads": "last match"}.items():
-        forecast.loc[0, column] = value
-    table = forecast_table(forecast)
+    known = forecast.assign(
+        bookmakers_home=[0.4, np.nan],
+        bookmakers_draw=[0.3, np.nan],
+        bookmakers_away=[0.3, np.nan],
+        home_missing=[0.12, np.nan],
+        squads=["last match", "unknown"],
+    )
+    table = forecast_table(known)
     assert table["bookmakers 1"].tolist() == ["40%", "-"]
     assert table["missing home"].tolist() == ["12%", "-"]
 

@@ -13,6 +13,7 @@ from seriea.ratings.elo import (
     expected_home_score,
     final_ratings,
     goal_difference_multiplier,
+    rating_history,
 )
 
 # The hand calculations below assume K = 20 and no home advantage. Spelling
@@ -114,3 +115,32 @@ def test_unsorted_matches_are_refused() -> None:
     )
     with pytest.raises(ValueError, match="sorted by date"):
         compute_elo(matches)
+
+
+def test_the_history_of_the_ratings_stops_when_a_team_is_away() -> None:
+    """One column per team; a season in Serie B is a gap, not a flat line.
+
+    The last value of each team is its rating after its last match.
+    """
+    matches = pd.DataFrame(
+        [
+            ("2020-21", "2020-09-01", "A", "B", 1, 0),
+            ("2020-21", "2020-09-08", "C", "A", 0, 0),
+            ("2021-22", "2021-09-01", "A", "D", 2, 0),
+            ("2021-22", "2021-09-08", "D", "C", 1, 1),
+            ("2022-23", "2022-09-01", "B", "A", 0, 1),
+        ],
+        columns=["season", "date", "home_team", "away_team", "home_goals", "away_goals"],
+    )
+    matches["date"] = pd.to_datetime(matches["date"])
+
+    history = rating_history(matches)
+
+    assert history.index.is_monotonic_increasing
+    assert history.columns.tolist() == ["A", "B", "C", "D"]
+    assert history.loc["2020", "B"].notna().all()
+    assert history.loc["2021", "B"].isna().all()
+    assert history.loc["2022", "B"].notna().all()
+    final = final_ratings(matches).set_index("team")["elo"]
+    assert history["A"].dropna().iloc[-1] == pytest.approx(final["A"])
+    assert history["B"].dropna().iloc[-1] == pytest.approx(final["B"])
