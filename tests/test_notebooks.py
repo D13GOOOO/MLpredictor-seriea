@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from seriea.config import PROJECT_ROOT
+from seriea.data.fixtures import CREDIT
 
 FOLDER = PROJECT_ROOT / "notebooks"
 NAMES = ["01_data.ipynb", "02_models.ipynb", "03_evaluation.ipynb", "04_simulation.ipynb"]
@@ -77,6 +78,31 @@ def test_the_sealed_matches_stay_sealed(name: str) -> None:
     code = "\n".join("".join(cell["source"]) for cell in _code_cells(name))
     assert "load_matches()" in code
     assert "seal(load_matches())" in code
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_notebook_opens_with_its_author_and_a_summary(name: str) -> None:
+    """Who wrote it, what it is about, how it works, what comes out: before anything else."""
+    first = _read(name)["cells"][0]
+    text = "".join(first["source"])
+    assert first["cell_type"] == "markdown"
+    assert "**Author:** Diego Guerini" in text
+    parts = ["## In short", "**What it is about.**", "**How it works.**", "**What comes out.**"]
+    assert [part for part in parts if part not in text] == []
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_notebook_closes_with_its_sources(name: str) -> None:
+    """The last thing on the page is where data and methods come from, and whose work it is."""
+    last = _read(name)["cells"][-1]
+    text = "".join(last["source"])
+    assert last["cell_type"] == "markdown"
+    assert text.startswith("## Sources")
+    parts = ["**Data**", "**Methods**", "**Software**", "football-data.co.uk", "Understat"]
+    parts += ["Internet Archive", "Diego Guerini", "../LICENSE"]
+    if "load_fixtures" in "".join("".join(cell["source"]) for cell in _code_cells(name)):
+        parts.append(CREDIT)  # the wording football-data.org asks for
+    assert [part for part in parts if part not in text] == []
 
 
 @pytest.mark.notebooks
