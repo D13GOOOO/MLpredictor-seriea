@@ -35,7 +35,7 @@ from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
-from seriea.forecasts import RESULTS
+from seriea.forecasts import PROBABILITY_COLUMNS, RESULTS
 from seriea.models.poisson import TeamStrengths
 from seriea.simulation.season import SimulatedSeason
 
@@ -160,6 +160,41 @@ def coverage_chart(overview: pd.DataFrame) -> Figure:
     axes.set_yticks(range(len(COVERAGE_NAMES)), list(COVERAGE_NAMES.values()))
     bar = figure.colorbar(image, ax=axes, format="%d%%", ticks=[0, 50, 100])
     bar.outline.set_visible(False)
+    return figure
+
+
+def round_chart(forecast: pd.DataFrame) -> Figure:
+    """Draw the forecasts of a round: a bar per match, split among its three results.
+
+    Args:
+        forecast: The table of :func:`seriea.upcoming.forecast_round`.
+
+    Returns:
+        One row per match, in the order of the table: from the left, the
+        chance of a home win, of a draw and of an away win. A share too small
+        for its number is drawn without it.
+    """
+    names = [
+        f"{home} - {away}"
+        for home, away in zip(forecast["home_team"], forecast["away_team"], strict=True)
+    ]
+    figure, axes = _rows_figure(names, "The chances of each result", "")
+    axes.grid(visible=False)
+    axes.set_xlim(0, 1)
+    axes.set_xticks([])
+    start = np.zeros(len(forecast))
+    for color, outcome, column in zip(SERIES_COLORS, RESULTS, PROBABILITY_COLUMNS, strict=False):
+        share = forecast[column].to_numpy(dtype=float)
+        axes.barh(
+            range(len(forecast)), share, left=start, height=0.62, color=color,
+            edgecolor=SURFACE, linewidth=2, label=OUTCOME_NAMES[outcome],
+        )  # fmt: skip
+        for row, value in enumerate(share):
+            if value >= 0.05:
+                middle = start[row] + value / 2
+                axes.text(middle, row, f"{value:.0%}", ha="center", va="center", color=SURFACE)
+        start = start + share
+    _legend_below(figure, axes)
     return figure
 
 

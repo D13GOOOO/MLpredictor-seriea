@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from seriea.models.poisson import GOAL_COLUMNS, PoissonModel, TeamStrengths
-from seriea.models.scores import dixon_coles_correction, fit_rho
+from seriea.models.scores import dixon_coles_correction, fit_rho, score_probabilities
 
 RHO_COLUMN = "low_score_rho"
 """The column holding the ``rho`` of the week of each match."""
@@ -98,19 +98,30 @@ class DixonColesModel(PoissonModel):
         return (rho,)
 
     def _score_tables(self, test: pd.DataFrame) -> np.ndarray:
-        """The Poisson score tables, corrected with each match's ``rho``.
+        """The Poisson score tables, corrected with each match's ``rho``."""
+        return score_tables(test)
 
-        The ``rho`` fitted on the window always suits the window's matches,
-        but a match of the week being forecast may expect more goals than any
-        of them. If its ``rho`` would make one of its probabilities negative,
-        it is brought back to the nearest value that does not, which can only
-        happen for the most lopsided matches.
-        """
-        scores = super()._score_tables(test)
-        means = test[GOAL_COLUMNS].to_numpy(dtype=float)
-        home, away = means[:, 0], means[:, 1]
-        # Each match's own bounds (see seriea.models.scores.rho_bounds).
-        low = np.maximum(-1.0 / home, -1.0 / away)
-        high = np.minimum(1.0 / (home * away), 1.0)
-        rho = np.clip(test[RHO_COLUMN].to_numpy(dtype=float), low, high)
-        return dixon_coles_correction(scores, home, away, rho)
+
+def score_tables(table: pd.DataFrame) -> np.ndarray:
+    """The probability of every score of each match, from its pre-match features.
+
+    The ``rho`` fitted on the window always suits the window's matches,
+    but a match of the week being forecast may expect more goals than any
+    of them. If its ``rho`` would make one of its probabilities negative,
+    it is brought back to the nearest value that does not, which can only
+    happen for the most lopsided matches.
+
+    Args:
+        table: The matches, with the expected goals of both sides and
+            :data:`RHO_COLUMN`, as :meth:`DixonColesModel.add_features` or
+            :func:`seriea.upcoming.forecast_round` give them.
+
+    Returns:
+        ``scores[m, h, a]``, the probability that match ``m`` ends ``h``-``a``.
+    """
+    home, away = (table[column].to_numpy(dtype=float) for column in GOAL_COLUMNS)
+    # Each match's own bounds (see seriea.models.scores.rho_bounds).
+    low = np.maximum(-1.0 / home, -1.0 / away)
+    high = np.minimum(1.0 / (home * away), 1.0)
+    rho = np.clip(table[RHO_COLUMN].to_numpy(dtype=float), low, high)
+    return dixon_coles_correction(score_probabilities(home, away), home, away, rho)

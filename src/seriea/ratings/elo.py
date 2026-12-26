@@ -151,12 +151,15 @@ def _start_season(
     return starting
 
 
-def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, dict[str, float]]:
+def _run(
+    matches: pd.DataFrame, settings: EloSettings
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, float]]:
     """Walk through every match in date order, updating ratings as we go.
 
-    Returns both the pre-match ratings of every match and the ratings after
-    the last match. :func:`compute_elo` and :func:`final_ratings` are thin
-    wrappers around this function, so the two can never disagree.
+    Returns the ratings before every match, those of the two sides after it,
+    and the ratings after the last match. :func:`compute_elo`,
+    :func:`rating_history` and :func:`final_ratings` are thin wrappers around
+    this function, so they can never disagree.
     """
     if not matches["date"].is_monotonic_increasing:
         raise ValueError("Matches must be sorted by date to compute ratings without look-ahead")
@@ -180,6 +183,7 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
     ratings: dict[str, float] = {}
     current_season = None
     home_before, away_before, expected = [], [], []
+    home_after, away_after = [], []
     for season, home, away, goal_difference in zip(
         seasons, home_teams, away_teams, goal_differences, strict=True
     ):
@@ -195,6 +199,8 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
         expected.append(home_expected)
 
         if math.isnan(goal_difference):
+            home_after.append(home_rating)
+            away_after.append(away_rating)
             continue  # not played yet: there is nothing to learn from
         # Then learn from the result. The actual score for the home side is
         # 1 for a win, 0.5 for a draw and 0 for a loss.
@@ -206,12 +212,15 @@ def _run(matches: pd.DataFrame, settings: EloSettings) -> tuple[pd.DataFrame, di
         )
         ratings[home] = home_rating + change
         ratings[away] = away_rating - change
+        home_after.append(ratings[home])
+        away_after.append(ratings[away])
 
     pre_match = pd.DataFrame(
         {"home_elo": home_before, "away_elo": away_before, "home_elo_expected": expected},
         index=matches.index,
     )
-    return pre_match, ratings
+    after = pd.DataFrame({"home": home_after, "away": away_after}, index=matches.index)
+    return pre_match, after, ratings
 
 
 def compute_elo(matches: pd.DataFrame, settings: EloSettings | None = None) -> pd.DataFrame:
@@ -234,8 +243,45 @@ def compute_elo(matches: pd.DataFrame, settings: EloSettings | None = None) -> p
     Raises:
         ValueError: If the matches are not sorted by date.
     """
-    pre_match, _ = _run(matches, settings or EloSettings())
+    pre_match, _, _ = _run(matches, settings or EloSettings())
     return pre_match
+
+
+def rating_history(matches: pd.DataFrame, settings: EloSettings | None = None) -> pd.DataFrame:
+    """Every team's rating day by day, to draw its story.
+
+    Same arguments as :func:`compute_elo`.
+
+    Returns:
+        One row per day with a match and one column per team, in alphabetical
+        order: the rating at the end of that day. A team that was not in the
+        league that season has no value there, so a line drawn from the table
+        stops instead of pretending to know how it was doing in Serie B.
+    """
+    before, after, _ = _run(matches, settings or EloSettings())
+    sides = [
+        pd.DataFrame(
+            {
+                "season": matches["season"],
+                "date": matches["date"],
+                "team": matches[f"{side}_team"],
+                "before": before[f"{side}_elo"],
+                "after": after[side],
+            }
+        )
+        for side in ("home", "away")
+    ]
+    table = pd.concat(sides).pivot(index=["season", "date"], columns="team")
+    # Between two matches a rating stands still; before the first match of the
+    # season it is the one the team started with.
+    ends = table["after"].groupby(level="season").ffill()
+    starts = table["before"].groupby(level="season").bfill()
+    history = ends.fillna(starts)
+    return pd.DataFrame(
+        history.to_numpy(dtype=float),
+        index=history.index.get_level_values("date"),
+        columns=pd.Index([str(team) for team in history.columns], name="team"),
+    )
 
 
 def final_ratings(matches: pd.DataFrame, settings: EloSettings | None = None) -> pd.DataFrame:
@@ -247,7 +293,7 @@ def final_ratings(matches: pd.DataFrame, settings: EloSettings | None = None) ->
         A table with one row per team (``team``, ``elo``), strongest first,
         numbered from 1.
     """
-    _, ratings = _run(matches, settings or EloSettings())
+    _, _, ratings = _run(matches, settings or EloSettings())
     table = pd.DataFrame(
         sorted(ratings.items(), key=lambda item: -item[1]), columns=["team", "elo"]
     )

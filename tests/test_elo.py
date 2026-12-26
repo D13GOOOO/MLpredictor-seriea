@@ -138,9 +138,8 @@ def test_the_history_of_the_ratings_stops_when_a_team_is_away() -> None:
 
     assert history.index.is_monotonic_increasing
     assert history.columns.tolist() == ["A", "B", "C", "D"]
-    assert history.loc["2020", "B"].notna().all()
-    assert history.loc["2021", "B"].isna().all()
-    assert history.loc["2022", "B"].notna().all()
+    known = history["B"].notna().groupby(pd.DatetimeIndex(history.index).year).mean()
+    assert known.to_dict() == {2020: 1.0, 2021: 0.0, 2022: 1.0}
     final = final_ratings(matches).set_index("team")["elo"]
     assert history["A"].dropna().iloc[-1] == pytest.approx(final["A"])
     assert history["B"].dropna().iloc[-1] == pytest.approx(final["B"])
