@@ -40,6 +40,11 @@ notebooks = [
     "matplotlib>=3.10",
     "nbclient>=0.10",
 ]
+# The web app (seriea.web), which draws the same charts.
+web = [
+    "matplotlib>=3.10",
+    "streamlit>=1.50",
+]
 
 [project.scripts]
 seriea = "seriea.cli:main"
