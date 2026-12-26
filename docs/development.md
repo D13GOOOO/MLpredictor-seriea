@@ -108,6 +108,10 @@ It takes about eight minutes for all of them, one after the other. Without
 `record_timing=False` the time of every cell would be saved too, and each run
 would change the files even with the same results.
 
+- **Every notebook opens and closes in the same way.** At the top, the author
+  and a summary for anyone (*In short*: what it is about, how it works, what
+  comes out); at the bottom, the *Sources*: the data it uses, the studies behind
+  its methods, the software, the licence. The tests ask for all of them.
 - **The code does the work, the text explains it.** A calculation worth
   reusing belongs in the package, with its tests. The charts are in
   `seriea.charts`.
