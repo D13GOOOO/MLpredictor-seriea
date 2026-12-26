@@ -9,11 +9,12 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 15 phases of 18 complete. The project forecasts the next round
+> **Status:** 16 phases of 18 complete. The project forecasts the next round
 > (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
 > both tested on past seasons. All the planned models are in place: the last step
 > put their draws right and mixed the best one on football data alone with Elo
-> (phase 11). Next come the notebooks and the web app. See the
+> (phase 11), and four [guided notebooks](#guided-notebooks) tell the whole story
+> with charts. Next comes the web app. See the
 > [architecture](#architecture), the [roadmap](#roadmap) and the
 > [results](#results-so-far).
 
@@ -66,7 +67,7 @@ own from [Highlightly](https://highlightly.net/football-api/), in the
 `HIGHLIGHTLY_KEY` environment variable; the free plan allows 100 requests a
 day, so the first times run `seriea update` on a few days in a row.
 
-From Python or a notebook:
+From Python:
 
 ```python
 from seriea.data import load_matches
@@ -77,6 +78,21 @@ from seriea.ratings.elo import compute_elo
 
 matches = matches.join(compute_elo(matches))  # adds pre-match Elo ratings (docs/ratings.md)
 ```
+
+## Guided notebooks
+
+The quickest way to see what the project does: four short analyses, with their
+charts and results saved inside, to read on GitHub without installing anything.
+
+| Notebook | What it answers |
+|---|---|
+| [1. The data](notebooks/01_data.ipynb) | What do we know about each match, and since when? Is playing at home still an advantage? Are chances a better guide than goals? |
+| [2. The models](notebooks/02_models.ipynb) | How does a list of past results become the probability of every score? |
+| [3. The evaluation](notebooks/03_evaluation.ipynb) | How are probabilities judged, how far are the bookmakers, and could the gap be luck? |
+| [4. The simulation](notebooks/04_simulation.ipynb) | How may this season end, and were the simulations of the past ones right? |
+
+To run them, `jupyter lab notebooks` after the quick start (details in
+[docs/development.md](docs/development.md#notebooks)).
 
 ## Architecture
 
@@ -146,7 +162,7 @@ flowchart TB
     subgraph UI["⑦ Interfaces"]
         direction LR
         CLI["Command line<br/>seriea"]
-        NB["Notebooks<br/>phase 16"]
+        NB["Notebooks<br/>guided analyses<br/>tested charts"]
         WEB["Streamlit web app<br/>phase 17"]
         CLI ~~~ NB ~~~ WEB
     end
@@ -170,8 +186,8 @@ flowchart TB
     classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,ENS,WF,SC,TUNE,MC,TAB,CLI,FT,K1 done
-    class NB,WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,ENS,WF,SC,TUNE,MC,TAB,CLI,NB,FT,K1 done
+    class WEB,K2 planned
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -264,9 +280,11 @@ interfaces nothing about how a model is fitted.
    title, reaches the top four or goes down. Like every model, it is
    backtested on past seasons.
 7. **Interfaces.** Thin layers over the core library: the `seriea` command
-   (no logic of its own, only parsing options and printing), then notebooks
-   and a Streamlit web app. The package does the work; the interfaces only
-   present it.
+   (no logic of its own, only parsing options and printing), four guided
+   notebooks and, next, a Streamlit web app. The package does the work; the
+   interfaces only present it. The charts are part of the package too
+   (`seriea.charts`), so that notebooks and web app draw them in the same way,
+   and tests can check that they show the right numbers.
 
 ### Engineering principles
 
@@ -449,7 +467,7 @@ stayed the same, because branches, pull requests and documents use them.
 | 14. Simulation backtest | Were past simulations right? Yes: half the error of the table alone, and probabilities that happen as often as they say | ✅ Done |
 | 15. Command line | `seriea predict` and `seriea simulate` | ✅ Done, with phases 12 and 13 |
 
-**Combining what we know (next)**
+**Combining what we know**
 
 | Phase | Content | Status |
 |---|---|---|
@@ -461,8 +479,8 @@ stayed the same, because branches, pull requests and documents use them.
 
 | Phase | Content | Status |
 |---|---|---|
-| 16. Notebooks | Guided analyses: the data, the models, the evaluation, the simulations | ⏭️ Next |
-| 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | Planned |
+| 16. Notebooks | Guided analyses: [the data](notebooks/01_data.ipynb), [the models](notebooks/02_models.ipynb), [the evaluation](notebooks/03_evaluation.ipynb), [the simulation](notebooks/04_simulation.ipynb), on a module of tested charts | ✅ Done |
+| 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | ⏭️ Next |
 | 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
 
 ### Phase 7: information expansion
@@ -531,6 +549,7 @@ results led to four adjustments:
 ```
 src/seriea/
 ├── cli.py            the `seriea` command
+├── charts.py         the charts of the notebooks and of the web app
 ├── config.py         where data is stored
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
@@ -592,7 +611,8 @@ src/seriea/
     ├── absences.py       corrects a forecast for the regulars missing last time
     ├── calibration.py    puts the draws right; mixes two-speed with Elo
     └── market.py         the market's expected goals; the model + market track
-tests/                offline unit tests (+ opt-in network tests)
+notebooks/            four guided analyses, saved with their results
+tests/                offline unit tests (+ opt-in network and notebook tests)
 docs/
 ├── data.md           sources, table schema, coverage, validation
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
