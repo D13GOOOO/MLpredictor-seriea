@@ -170,10 +170,15 @@ def test_missing_results_are_announced(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "seriea update" in _open("next_round").warning[0].value
 
 
-def test_the_server_only_listens_to_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_server_only_listens_to_this_computer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Streamlit would listen to the whole network, report its use and ask for an email.
 
-    ``seriea web`` turns all of it off, whatever the user's own settings are.
+    On a computer with a coding assistant it would even offer, on the page, to
+    install files for it in the user's folder. ``seriea web`` turns all of it
+    off, whatever the user's own settings are. The welcome message goes too,
+    so the command gives the address itself.
     """
     started: list[list[str]] = []
     monkeypatch.setattr(server, "_streamlit", started.append)
@@ -185,7 +190,9 @@ def test_the_server_only_listens_to_this_computer(monkeypatch: pytest.MonkeyPatc
         "--server.port=8600",
         "--browser.gatherUsageStats=false",
         "--server.showEmailPrompt=false",
+        "--logger.hideWelcomeMessage=true",
     } <= set(options)
+    assert "http://127.0.0.1:8600" in capsys.readouterr().out
 
 
 def test_without_streamlit_the_command_says_how_to_install_it(
