@@ -139,7 +139,7 @@ reinstall:
 
 ```bash
 pip-compile --generate-hashes --strip-extras -o requirements.txt pyproject.toml
-pip-compile --generate-hashes --strip-extras --allow-unsafe --extra dev --extra notebooks -o requirements-dev.txt pyproject.toml
+pip-compile --generate-hashes --strip-extras --allow-unsafe --extra dev --extra notebooks --extra web -o requirements-dev.txt pyproject.toml
 pip-sync requirements-dev.txt && pip install --no-deps -e .
 pip-audit -r requirements-dev.txt --require-hashes --disable-pip   # known vulnerabilities
 ```
@@ -147,7 +147,7 @@ pip-audit -r requirements-dev.txt --require-hashes --disable-pip   # known vulne
 **Known and accepted, on 26 December 2026:** `pip-audit` reports
 CVE-2026-137940 in `pillow` 13.0.0, which matplotlib needs. A crafted TIFF
 image can crash a program that divides its pixels with `ImageMath`. The
-project opens no images, it only writes charts, so it is not exposed. No
+project opens no images but the charts it has just drawn, so it is not exposed. No
 fixed version exists yet: upgrade as soon as there is one
 (`pip-compile --upgrade-package pillow`, with the other options above).
 
