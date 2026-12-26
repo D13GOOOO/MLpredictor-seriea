@@ -1,0 +1,372 @@
+/* The look of the web app.
+
+   One typeface, Archivo, from this project: wide and heavy for the titles,
+   normal for everything else, with figures that line up in the tables. Night
+   blue for the top of the page, white for the rest. Colour is kept for the
+   data: blue for the home side, grey for the draw, amber for the away side.
+
+   The classes are those of seriea.web.blocks. The names that begin with
+   "st-key-" come from the keys given in the pages; the two "data-testid" are
+   the only places where this file depends on the insides of Streamlit. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("app/static/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+:root {
+  --night: #0a2350;
+  --azure: #1759b8;
+  --amber: #f2a900;
+  --draw: #aebacb;
+  --ink: #12203a;
+  --muted: #55647d;
+  --line: #dce4ee;
+  --mist: #f3f6fa;
+}
+
+/* --- The page ------------------------------------------------------------ */
+
+[data-testid="stHeader"] { display: none; }
+
+[data-testid="stMainBlockContainer"] {
+  max-width: 1240px;
+  padding: 0 32px 0;
+}
+
+.stHtml, .stHtml p, .stHtml li, .stHtml td, .stHtml th {
+  font-family: "Archivo", "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+.stHtml h1, .stHtml h2 {
+  font-family: "Archivo", "Segoe UI", sans-serif;
+  letter-spacing: 0;
+  padding: 0;
+  margin: 0;
+}
+.stHtml p { margin: 0; }
+.stHtml a { color: var(--azure); text-underline-offset: 3px; }
+.stHtml table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0; }
+.stHtml td, .stHtml th { border: 0; }
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.scroll { overflow-x: auto; }
+.scroll .season { min-width: 960px; }
+
+/* Shown only where there is not enough room for the 960 pixels. */
+.wide { container-type: inline-size; }
+.stHtml .swipe { display: none; margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
+@container (max-width: 959px) { .stHtml .swipe { display: block; } }
+
+/* --- The top ------------------------------------------------------------- */
+
+/* The night blue reaches both edges of the window: a border image may be
+   painted outside its box without making the page wider. */
+.st-key-masthead, [class*="st-key-hero"] {
+  border-image: conic-gradient(var(--night) 0 0) fill 0 / 0 / 0 100vmax;
+}
+.st-key-masthead { position: relative; z-index: 1; padding: 18px 0 0; gap: 28px; }
+.st-key-masthead > :first-child { margin-right: auto; }
+.brand {
+  color: #fff !important;
+  font-size: 17px;
+  font-weight: 750;
+  font-stretch: 112%;
+}
+.st-key-masthead a, .st-key-masthead a:hover {
+  background: none;
+  padding: 6px 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.st-key-masthead a p, .st-key-masthead a span { color: #b9c9e4; font-size: 15px; font-weight: 500; }
+.st-key-masthead a:hover p, .st-key-masthead a:hover span { color: #fff; }
+.st-key-masthead a:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+[class*="-open"] a { border-bottom-color: var(--amber) !important; }
+[class*="-open"] a p, [class*="-open"] a span { color: #fff !important; }
+
+[class*="st-key-hero"] { margin-top: -1rem; padding: 48px 0 52px; }
+.hero { display: flex; justify-content: space-between; align-items: center; gap: 64px; }
+/* The emblems of the league. The thin light keeps the dark ones off the blue. */
+.wall { flex: none; display: grid; grid-template-columns: repeat(5, 60px); gap: 10px 12px; }
+.wall .badge { width: 60px; height: 60px; filter: drop-shadow(0 0 0.6px rgb(255 255 255 / 0.8)); }
+[class*="st-key-hero"] h1 {
+  color: #fff;
+  font-size: clamp(34px, 4.6vw, 60px);
+  font-weight: 800;
+  font-stretch: 118%;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  max-width: 17em;
+  text-wrap: balance;
+}
+[class*="st-key-hero"] p { color: #d3def0; font-size: 18px; line-height: 1.5; max-width: 38em; margin-top: 18px; }
+[class*="st-key-hero"] p.hero-note { color: #93a9cf; font-size: 14px; margin-top: 22px; }
+
+/* --- Text ---------------------------------------------------------------- */
+
+.heading { margin-top: 36px; }
+.heading h2, .steps h2, .prose h2 {
+  font-size: 25px;
+  font-weight: 750;
+  font-stretch: 110%;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.heading p { color: var(--muted); font-size: 16px; line-height: 1.5; max-width: 44em; margin-top: 8px; }
+.stHtml .small-print { color: var(--muted); font-size: 13.5px; line-height: 1.55; max-width: 56em; }
+.stHtml .notice {
+  background: #fff6de;
+  border-left: 4px solid var(--amber);
+  padding: 14px 18px;
+  font-size: 15px;
+  line-height: 1.5;
+  margin-top: 16px;
+}
+.prose { max-width: 44em; padding-bottom: 24px; }
+.prose p { font-size: 16.5px; line-height: 1.6; margin-top: 14px; }
+.prose h2 { margin-top: 40px; }
+
+/* --- Teams --------------------------------------------------------------- */
+
+.team { display: inline-flex; vertical-align: middle; align-items: center; gap: 10px; min-width: 0; }
+.team-name { white-space: nowrap; }
+.badge {
+  display: block;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
+/* --- The matches --------------------------------------------------------- */
+
+.stHtml h2.day {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--muted);
+  padding: 30px 14px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.fixture {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 190px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.fixture .time { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.fixture .side { display: flex; font-size: 16.5px; font-weight: 600; min-width: 0; }
+.fixture .at-home { justify-self: end; }
+.fixture.chosen { background: #e9f0fa; }
+.numbers {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 5px;
+}
+.numbers .best { color: var(--ink); font-weight: 750; }
+.bar { display: flex; gap: 2px; height: 7px; }
+.bar i { display: block; border-radius: 1px; }
+.bar .home { background: var(--azure); }
+.bar .draw { background: var(--draw); }
+.bar .away { background: var(--amber); }
+
+/* A see-through button lies over each row, so that all of it can be pressed. */
+[class*="st-key-fixture-"] { position: relative; }
+[class*="st-key-fixture-"]:hover .fixture:not(.chosen) { background: var(--mist); }
+[class*="st-key-pick-"] { position: absolute; inset: 0; width: 100% !important; }
+[class*="st-key-pick-"] * { width: 100%; height: 100%; }
+[class*="st-key-pick-"] button { opacity: 0; min-height: 0; }
+[class*="st-key-fixture-"]:has(button:focus-visible) .fixture {
+  outline: 2px solid var(--azure);
+  outline-offset: -2px;
+}
+
+/* --- One match ----------------------------------------------------------- */
+
+.st-key-details { position: sticky; top: 20px; margin-top: 30px; }
+.card h2 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  font-size: 25px;
+  font-weight: 750;
+  font-stretch: 110%;
+  letter-spacing: -0.01em;
+}
+.card h2 { align-items: center; }
+.card h2 .badge { width: 52px; height: 52px; }
+.card dl, .card dd, .card dt, .card dl div { margin: 0; padding: 0; }
+.results { display: grid; grid-template-columns: repeat(3, 1fr); margin: 24px 0 12px !important; }
+.results div:nth-child(2) { text-align: center; }
+.results div:nth-child(3) { text-align: right; }
+.results dt { font-size: 14px; color: var(--muted); font-weight: 400; }
+.results dd {
+  font-size: 40px;
+  font-weight: 750;
+  font-stretch: 106%;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.card .bar { height: 10px; }
+.facts { margin: 22px 0 20px !important; }
+.card .facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.facts dt { color: var(--muted); font-weight: 400; }
+.facts dd { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.scores { width: 100%; table-layout: fixed; border-collapse: separate !important; border-spacing: 2px; }
+.scores caption { caption-side: top; text-align: left; color: var(--muted); font-size: 13.5px; padding: 0 0 8px; }
+.stHtml .scores th { font-size: 13px; font-weight: 500; color: var(--muted); padding: 4px; text-align: center; }
+.stHtml .scores td { font-size: 13px; text-align: center; padding: 0; height: 38px; border-radius: 3px; }
+/* The deeper the colour, the likelier the score. The ink stays dark on every
+   shade because the shades stop well before the full colour. */
+.scores td.home { background: color-mix(in srgb, #6fa3ea var(--depth), var(--mist)); }
+.scores td.draw { background: color-mix(in srgb, #a9b7ca var(--depth), var(--mist)); }
+.scores td.away { background: color-mix(in srgb, #f7bf3f var(--depth), var(--mist)); }
+
+/* --- The tables ---------------------------------------------------------- */
+
+.season { width: 100%; }
+.stHtml .season thead td { border-bottom: 1px solid var(--line); }
+.stHtml .season thead th {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+  padding: 0 12px 10px;
+  vertical-align: bottom;
+  border-bottom: 1px solid var(--line);
+}
+.stHtml .season tbody td, .stHtml .season tbody th {
+  padding: 9px 12px;
+  font-size: 15.5px;
+  font-weight: 400;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.stHtml .season tbody th { font-weight: 600; }
+.stHtml .season .number { text-align: right; }
+.stHtml .season .strong { font-weight: 750; }
+.stHtml .season .place { color: var(--muted); text-align: right; width: 34px; padding-right: 4px; }
+.stHtml .season .chance { text-align: center; width: 92px; }
+.stHtml .season thead th:nth-child(n + 6) { text-align: center; }
+.season .good { background: color-mix(in srgb, #8fb8f0 var(--depth), #fff); }
+.season .bad { background: color-mix(in srgb, #f9ca5c var(--depth), #fff); }
+.season tbody tr:hover th, .season tbody tr:hover .number { background: var(--mist); }
+
+.range { white-space: nowrap; }
+.reach { position: relative; display: inline-block; width: 210px; height: 14px; vertical-align: middle; }
+.reach i { position: absolute; top: 5px; height: 4px; left: var(--low); width: calc(var(--high) - var(--low)); background: #a9c6ee; border-radius: 2px; }
+.reach b { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; left: var(--mean); background: var(--azure); border-radius: 50%; }
+.reach s { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; left: var(--now); border: 2px solid var(--draw); border-radius: 50%; box-sizing: border-box; background: #fff; }
+.between { color: var(--muted); font-size: 13.5px; margin-left: 16px; }
+
+.places { min-width: 960px; }
+.places th[scope="row"] { width: 150px; text-align: left !important; font-size: 14.5px !important; font-weight: 600 !important; color: var(--ink) !important; }
+.places thead td { width: 150px; background: none; }
+.stHtml .places td { height: 30px; font-size: 12.5px; }
+
+.length { display: block; height: 8px; background: #a9c6ee; border-radius: 2px; }
+.ranking .range { width: 34%; }
+.stHtml .ranking tbody td, .stHtml .ranking tbody th { padding: 6px 8px; font-size: 14.5px; }
+.penalties { max-width: 860px; }
+.penalties .range { width: 45%; }
+.penalties .length { height: 14px; }
+.penalties .mine .length { background: var(--azure); }
+
+/* --- The map ------------------------------------------------------------- */
+
+.map { position: relative; min-width: 960px; height: 560px; background: var(--mist); border-radius: 6px; overflow: hidden; }
+.map ul { list-style: none; margin: 0; padding: 0; }
+.map li { position: absolute; width: 0; height: 0; margin: 0; padding: 0; }
+.map li .badge { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; }
+.map li span { position: absolute; font-size: 15px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.map .right span { left: 20px; top: -9px; }
+.map li.left span { right: 20px; top: -9px; }
+.map .above span { bottom: 18px; left: 0; transform: translateX(-50%); }
+.map .below span { top: 18px; left: 0; transform: translateX(-50%); }
+.map .upright { position: absolute; top: 0; bottom: 0; border-left: 1px solid #bccadb; }
+.map .level { position: absolute; left: 0; right: 0; border-top: 1px solid #bccadb; }
+.map .corner { position: absolute; color: var(--muted); font-size: 13.5px; }
+.corner.top { top: 14px; }
+.corner.bottom { bottom: 14px; }
+.corner.left { left: 16px; }
+.corner.right { right: 16px; }
+
+/* --- How it works -------------------------------------------------------- */
+
+.steps {
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 36px;
+  margin: 28px 0 0 !important;
+  padding: 0 !important;
+}
+.steps li { counter-increment: step; margin: 0 !important; }
+.steps li::before { content: counter(step); display: block; font-size: 44px; font-weight: 800; font-stretch: 118%; color: var(--azure); line-height: 1; margin-bottom: 14px; }
+.steps h2 { font-size: 20px; }
+.steps p { font-size: 15.5px; line-height: 1.55; color: var(--muted); margin-top: 8px; }
+
+/* --- The bottom ---------------------------------------------------------- */
+
+footer {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 40px;
+  margin-top: 56px;
+  padding: 32px 0 48px;
+  border-top: 1px solid var(--line);
+}
+footer strong { font-size: 15px; font-weight: 700; }
+.stHtml footer p, .stHtml footer li { font-size: 14px; line-height: 1.6; color: var(--muted); }
+.stHtml footer p { margin-top: 8px; }
+footer ul { list-style: none; margin: 8px 0 0 !important; padding: 0 !important; }
+footer li { margin: 0 !important; }
+
+/* --- Narrow windows ------------------------------------------------------ */
+
+@media (max-width: 760px) {
+  [data-testid="stMainBlockContainer"] { padding: 0 18px; }
+  .st-key-masthead { gap: 4px 20px; }
+  .st-key-masthead > :first-child { width: 100% !important; }
+  [class*="st-key-hero"] { padding: 32px 0; }
+  .fixture { grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .fixture .time { grid-column: 1 / -1; }
+  .fixture .side { justify-self: end; }
+  .fixture .at-home { justify-self: start; }
+  .fixture .at-home .team { flex-direction: row-reverse; }
+  .fixture .odds { grid-column: 1 / -1; grid-row: 3; }
+  .st-key-details { position: static; }
+  .wall { display: none; }
+  footer { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

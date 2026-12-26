@@ -15,6 +15,9 @@ from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.bookmakers import BookmakerModel
 from seriea.models.calibration import calibrated_past_odds
+from seriea.models.dixon_coles import RHO_COLUMN
+from seriea.models.past_odds import PastOddsModel
+from seriea.models.poisson import GOAL_COLUMNS
 from seriea.seasons import Season
 from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
 from tests.helpers import synthetic_league
@@ -117,6 +120,22 @@ def test_the_forecast_is_the_one_of_the_backtest() -> None:
     np.testing.assert_allclose(
         forecast[["bookmakers_home", "bookmakers_draw", "bookmakers_away"]], bookmakers
     )
+
+
+def test_the_forecast_carries_what_the_scores_are_made_of() -> None:
+    """The expected goals and the dependence between low scores give back the model's results.
+
+    They are those of the goals model, before any correction of the three
+    probabilities: the plain past-odds model, without its calibration.
+    """
+    played, fixtures, league = _league()
+    model = PastOddsModel()
+    table = model.add_features(league).loc[len(played) :]
+
+    forecast = forecast_round(played, fixtures)
+
+    columns = [*GOAL_COLUMNS, RHO_COLUMN]
+    np.testing.assert_allclose(forecast[columns], table[columns], atol=1e-9)
 
 
 def test_a_round_across_two_weeks_is_forecast_in_one_go() -> None:

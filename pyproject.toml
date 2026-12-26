@@ -40,12 +40,21 @@ notebooks = [
     "matplotlib>=3.10",
     "nbclient>=0.10",
 ]
+# The web app (seriea.web).
+web = [
+    "streamlit>=1.50",
+]
 
 [project.scripts]
 seriea = "seriea.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# What the web app needs besides the code: its style, its
+# emblems, its icon and its font.
+[tool.setuptools.package-data]
+"seriea.web" = ["style.css", "symbols.json", "static/*"]
 
 # --- Tests -------------------------------------------------------------------
 

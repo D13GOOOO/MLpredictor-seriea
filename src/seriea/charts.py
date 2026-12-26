@@ -1,8 +1,8 @@
 """The charts of the project, drawn from the tables the rest of the package produces.
 
-The notebooks and the web app show the same things: ratings that move,
-forecasts, simulated seasons. Their charts are drawn here, once, so that they
-look alike and can be tested like any other code. Each function takes a table
+The notebooks show ratings that move, forecasts, simulated seasons. Their
+charts are drawn here, once, so that they look alike and can be tested like any
+other code. (The web app draws its own, in :mod:`seriea.web.blocks`.) Each function takes a table
 or an object the package already returns (a season overview, a comparison of
 models, a simulated season) and gives back a figure. Nothing is computed here
 that a reader could want as a number: the number is in the table.
@@ -28,6 +28,7 @@ is enough to see a figure returned by the last line of a cell.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -36,6 +37,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
 from seriea.forecasts import RESULTS
+from seriea.labels import Side, choose_sides
 from seriea.models.poisson import TeamStrengths
 from seriea.simulation.season import SimulatedSeason
 
@@ -214,7 +216,7 @@ def strength_map(strengths: TeamStrengths, teams: Sequence[str] | None = None) -
     axes.axvline(0, color=MUTED, linewidth=0.8)
     axes.scatter(attack, defence, s=55, color=SERIES_COLORS[0], edgecolor=SURFACE, zorder=3)
     axes.margins(0.12)
-    _name_points(axes, attack, defence, names)
+    _name_points(figure, axes, attack, defence, names)
     return figure
 
 
@@ -374,27 +376,38 @@ def _write_shares(axes: Axes, shares: np.ndarray, smallest: float) -> None:
 
 
 def _name_points(
-    axes: Axes, across: Sequence[float], up: Sequence[float], names: Sequence[str]
+    figure: Figure,
+    axes: Axes,
+    across: Sequence[float],
+    up: Sequence[float],
+    names: Sequence[str],
 ) -> None:
-    """Write each name beside its point, on the side with more room.
-
-    Teams of similar strength have points close together. The name goes to
-    the right, unless another point lies just there and there is none to the left.
-    """
-    width = np.ptp(axes.get_xlim())
-    height = np.ptp(axes.get_ylim())
-    for x, y, name in zip(across, up, names, strict=True):
-        beside = [
-            (other - x) / width
-            for other, level in zip(across, up, strict=True)
-            if other != x and abs(level - y) < 0.035 * height
-        ]
-        crowded_right = any(0 <= distance < 0.16 for distance in beside)
-        crowded_left = any(-0.16 < distance < 0 for distance in beside)
-        left = crowded_right and not crowded_left
+    """Write each name beside its point, where it covers nothing (:mod:`seriea.labels`)."""
+    # Everything in printer's points, the unit of the text. The axes take up
+    # about 85% of the figure: a rough measure is enough to choose a side.
+    size = 0.85 * 72 * np.asarray(figure.get_size_inches())
+    places = zip(
+        np.asarray(across, dtype=float) / np.ptp(axes.get_xlim()) * size[0],
+        np.asarray(up, dtype=float) / np.ptp(axes.get_ylim()) * size[1],
+        strict=True,
+    )
+    sides = choose_sides(
+        [(float(x), float(y)) for x, y in places],
+        [5.8 * len(name) for name in names],
+        height=11,
+        mark=4,
+    )
+    offsets: dict[Side, tuple[tuple[int, int], Literal["left", "right", "center"]]] = {
+        "right": ((7, 0), "left"),
+        "left": ((-7, 0), "right"),
+        "above": ((0, 12), "center"),
+        "below": ((0, -12), "center"),
+    }
+    for x, y, name, side in zip(across, up, names, sides, strict=True):
+        offset, align = offsets[side]
         axes.annotate(
-            name, (x, y), xytext=(-7 if left else 7, 0), textcoords="offset points",
-            ha="right" if left else "left", va="center", color=INK, fontsize=9,
+            name, (x, y), xytext=offset, textcoords="offset points",
+            ha=align, va="center", color=INK, fontsize=9,
         )  # fmt: skip
 
 

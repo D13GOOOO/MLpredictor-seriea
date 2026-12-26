@@ -238,11 +238,60 @@ def _neutral_wins(teams: tuple[str, ...], strengths: TeamStrengths) -> np.ndarra
     return wins.reshape(count, count)
 
 
+@dataclass(frozen=True)
+class TodayStrengths:
+    """What the past-odds model thinks of the teams now.
+
+    Attributes:
+        strengths: The attack and the defence of each team.
+        rho: The model's dependence between low scores.
+        week: The Monday of the week they belong to: they know every match
+            played before it.
+    """
+
+    strengths: TeamStrengths
+    rho: float
+    week: pd.Timestamp
+
+
+def _matches_left(matches: pd.DataFrame, fixtures: pd.DataFrame) -> pd.DataFrame:
+    """The fixtures not yet in the match table.
+
+    Raises:
+        SeasonOverError: If every match has been played.
+    """
+    season = str(fixtures["season"].iloc[0])
+    names = ["home_team", "away_team"]
+    done = pd.MultiIndex.from_frame(matches.loc[matches["season"] == season, names].astype(str))
+    left = fixtures[~pd.MultiIndex.from_frame(fixtures[names].astype(str)).isin(done)]
+    if left.empty:
+        raise SeasonOverError(f"Every match of {season} has been played")
+    return left
+
+
+def strengths_today(
+    matches: pd.DataFrame, fixtures: pd.DataFrame, now: pd.Timestamp
+) -> TodayStrengths:
+    """The strengths the model would use for a match played now.
+
+    It takes most of the time of a simulation, since the model walks through
+    the whole history. Same arguments and errors as :func:`simulate_rest`.
+    """
+    left = _matches_left(matches, fixtures)
+    model = PastOddsModel()
+    model.add_features(with_fixtures(matches, left.assign(kickoff=max(now, left["kickoff"].min()))))
+    week = max(model.weekly_strengths)
+    strengths, extras = model.weekly_strengths[week]
+    return TodayStrengths(strengths, extras[0], week)
+
+
 def simulate_rest(
     matches: pd.DataFrame,
     fixtures: pd.DataFrame,
     now: pd.Timestamp,
     simulations: int = SIMULATIONS,
+    *,
+    today: TodayStrengths | None = None,
 ) -> SimulatedSeason:
     """Simulate the rest of the season in progress, from the past-odds model.
 
@@ -251,30 +300,20 @@ def simulate_rest(
         fixtures: The whole fixture list (:mod:`seriea.data.fixtures`).
         now: The current moment, with its time zone.
         simulations: How many seasons to simulate.
+        today: The result of :func:`strengths_today`, if already computed.
 
     Raises:
         SeasonOverError: If every match has been played.
     """
     season = str(fixtures["season"].iloc[0])
-    played = matches[matches["season"] == season]
-    names = ["home_team", "away_team"]
-    done = pd.MultiIndex.from_frame(played[names].astype(str))
-    left = fixtures[~pd.MultiIndex.from_frame(fixtures[names].astype(str)).isin(done)]
-    if left.empty:
-        raise SeasonOverError(f"Every match of {season} has been played")
-
-    # Today's strengths are those the model would use for a match played now.
-    model = PastOddsModel()
-    today = left.assign(kickoff=max(now, left["kickoff"].min()))
-    model.add_features(with_fixtures(matches, today))
-    start = max(model.weekly_strengths)
-    strengths, extras = model.weekly_strengths[start]
+    left = _matches_left(matches, fixtures)
+    today = today or strengths_today(matches, fixtures, now)
     return simulate(
-        played,
+        matches[matches["season"] == season],
         left.assign(date=left["kickoff"].dt.tz_localize(None)),
-        strengths,
-        extras[0],
-        start,
+        today.strengths,
+        today.rho,
+        today.week,
         simulations,
         play_offs=season >= FIRST_PLAY_OFF_SEASON,
     )

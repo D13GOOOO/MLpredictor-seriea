@@ -9,12 +9,13 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 16 phases of 18 complete. The project forecasts the next round
+> **Status:** 17 phases of 18 complete. The project forecasts the next round
 > (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
 > both tested on past seasons. All the planned models are in place: the last step
 > put their draws right and mixed the best one on football data alone with Elo
 > (phase 11), and four [guided notebooks](#guided-notebooks) tell the whole story
-> with charts. Next comes the web app. See the
+> with charts. A [web app](#web-app) shows the forecasts in the browser. What is
+> left is the sealed final check, with the finishing touches. See the
 > [architecture](#architecture), the [roadmap](#roadmap) and the
 > [results](#results-so-far).
 
@@ -35,6 +36,7 @@ seriea update            # every Serie A season since 1993-94, the weather and t
 seriea info              # season-by-season overview of what was downloaded
 seriea predict           # forecast the next round (needs a free key, see below)
 seriea simulate          # title, top four and relegation chances (same key)
+seriea web               # the forecasts, the season and the teams in the browser
 seriea evaluate-simulation  # were past simulations right?
 seriea ratings           # current Elo ratings of the teams
 seriea evaluate          # backtest the models on 2015-16 onwards and compare them with the bookmakers
@@ -93,6 +95,22 @@ charts and results saved inside, to read on GitHub without installing anything.
 
 To run them, `jupyter lab notebooks` after the quick start (details in
 [docs/development.md](docs/development.md#notebooks)).
+
+## Web app
+
+`seriea web` opens it in the browser, on this computer only. Four pages:
+
+| Page | What it shows |
+|---|---|
+| Next round | The chances of every match and, for the one you choose, of every score |
+| Season | Title, top four, top six and relegation chances, every final place, the points |
+| Teams | Attack and defence of each team today, and the Elo ratings of up to four teams over the years |
+| How it works | The method in a few words, how far to trust it, all the sources |
+
+Every page says in a few words what it shows and how to read it, up to when
+the data go, and where they come from. The app only reads: `seriea update`
+downloads the data, `seriea predict` records the forecasts. More in
+[docs/web.md](docs/web.md).
 
 ## Architecture
 
@@ -163,7 +181,7 @@ flowchart TB
         direction LR
         CLI["Command line<br/>seriea"]
         NB["Notebooks<br/>guided analyses<br/>tested charts"]
-        WEB["Streamlit web app<br/>phase 17"]
+        WEB["Streamlit web app<br/>four pages"]
         CLI ~~~ NB ~~~ WEB
     end
 
@@ -281,10 +299,10 @@ interfaces nothing about how a model is fitted.
    backtested on past seasons.
 7. **Interfaces.** Thin layers over the core library: the `seriea` command
    (no logic of its own, only parsing options and printing), four guided
-   notebooks and, next, a Streamlit web app. The package does the work; the
-   interfaces only present it. The charts are part of the package too
-   (`seriea.charts`), so that notebooks and web app draw them in the same way,
-   and tests can check that they show the right numbers.
+   notebooks and a Streamlit web app. The package does the work; the
+   interfaces only present it. What they draw is part of the package too
+   (`seriea.charts` for the notebooks, `seriea.web.blocks` for the web app), so
+   that tests can check that it shows the right numbers.
 
 ### Engineering principles
 
@@ -480,8 +498,8 @@ stayed the same, because branches, pull requests and documents use them.
 | Phase | Content | Status |
 |---|---|---|
 | 16. Notebooks | Guided analyses: [the data](notebooks/01_data.ipynb), [the models](notebooks/02_models.ipynb), [the evaluation](notebooks/03_evaluation.ipynb), [the simulation](notebooks/04_simulation.ipynb), on a module of tested charts | ✅ Done |
-| 17. Web app | Streamlit dashboard with forecasts, ratings and season odds | ⏭️ Next |
-| 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | Planned |
+| 17. Web app | Four Streamlit pages with the forecasts, the season odds and the ratings, for this computer only ([docs/web.md](docs/web.md)) | ✅ Done |
+| 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | ⏭️ Next |
 
 ### Phase 7: information expansion
 
@@ -549,12 +567,14 @@ results led to four adjustments:
 ```
 src/seriea/
 ├── cli.py            the `seriea` command
-├── charts.py         the charts of the notebooks and of the web app
+├── charts.py         the charts of the notebooks
+├── labels.py         where to write names on a map so that none covers another
 ├── config.py         where data is stored
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
 ├── forecasts.py      the shape of a forecast: home/draw/away probabilities
 ├── record.py         the forecasts made, written down before the matches
+├── tables.py         forecasts and simulated seasons as people read them
 ├── upcoming.py       the next round and its forecasts
 ├── recency.py        time-decay weights: recent matches count more
 ├── data/
@@ -590,6 +610,13 @@ src/seriea/
 │   ├── rules.py          the final table, with Serie A's tie-breaks
 │   ├── season.py         thousands of possible endings of the season
 │   └── backtest.py       were past simulations right?
+├── web/              the web app
+│   ├── server.py         starting it, for this computer only
+│   ├── app.py            the menu
+│   ├── pages.py          what each page shows
+│   ├── blocks.py         the pieces of the pages: fixture list, tables, map
+│   ├── badges.py         the emblems of the clubs
+│   └── data.py           the slow results, computed once
 ├── evaluation/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface
@@ -771,6 +798,14 @@ The full survey of the sources considered, used or not, is in
 Elo ratings are computed by the project itself. The plan was to use
 [ClubElo](http://clubelo.com/), but its free API closed in September 2026.
 Many thanks to the people who keep these resources free.
+
+The typeface of the web app is [Archivo](https://github.com/Omnibus-Type/Archivo),
+by Omnibus-Type, under the SIL Open Font License
+([text](src/seriea/web/static/OFL.txt)). The figures on the emblems of the clubs
+are by Lorc, Delapouite, Zajkonur and Skoll, from
+[game-icons.net](https://game-icons.net/), under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), recoloured. The
+emblems are not the official crests, which belong to the clubs.
 
 ## Disclaimer
 

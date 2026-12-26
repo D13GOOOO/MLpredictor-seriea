@@ -161,6 +161,23 @@ def test_strength_map_places_every_team_by_attack_and_defence() -> None:
     assert {"Ada", "Bea", "Cleo"} <= _words(figure)
 
 
+def test_strength_map_keeps_the_names_of_similar_teams_apart() -> None:
+    """Teams almost as strong as each other have points that nearly touch, but not names.
+
+    Six teams in a small cluster, as happens in the middle of the table: no
+    name may cover another.
+    """
+    names = ["Monza", "Sassuolo", "Venezia", "Lecce", "Inter", "Parma"]
+    attack = dict(zip(names, [-0.09, -0.06, -0.14, -0.25, 0.58, -0.41], strict=True))
+    defence = dict(zip(names, [-0.172, -0.168, -0.113, -0.178, 0.40, -0.25], strict=True))
+    figure = strength_map(TeamStrengths(attack, defence, 0.2, 0.1))
+    figure.canvas.draw()
+    boxes = [text.get_window_extent() for text in figure.axes[0].texts]
+    assert len(boxes) == len(names)
+    for number, box in enumerate(boxes):
+        assert not any(box.overlaps(other) for other in boxes[:number])
+
+
 def test_strength_map_can_keep_to_some_teams() -> None:
     """The model remembers relegated teams too: a map of this season leaves them out."""
     level = dict.fromkeys(["Ada", "Bea", "Cleo"], 0.0)
