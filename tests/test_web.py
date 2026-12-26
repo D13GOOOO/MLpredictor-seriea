@@ -1,0 +1,199 @@
+"""Tests for the web app (``seriea.web``).
+
+Streamlit can run a page without a browser and hand back what it shows
+(``AppTest``). The pages are given a small made-up league in place of the
+real data, so these tests check what the app adds to the package: that every
+page opens, shows the right match or team, says who made it and where the
+data come from, and explains what to do when something is missing.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+from seriea.web import data, server
+from streamlit.testing.v1 import AppTest
+
+from seriea import cli
+from seriea.data.fixtures import CREDIT
+from tests.helpers import synthetic_league
+
+PAGES = ["next_round", "season", "teams", "about"]
+
+NOW = pd.Timestamp("2012-10-17 08:00", tz="UTC")
+"""In the last season of the made-up league, with ten matches still to be played."""
+
+
+@pytest.fixture(autouse=True)
+def league(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
+    """The made-up league in place of the real data, and a day of its last season as today."""
+    whole = synthetic_league(seasons=3)
+    played = whole[whole["date"] < NOW.tz_localize(None).normalize()]
+    season = whole[whole["season"] == "2012-13"]
+    fixtures = season[["season", "home_team", "away_team"]].assign(
+        round=range(len(season)),
+        kickoff=season["date"].dt.tz_localize("UTC") + pd.Timedelta(hours=18),
+        confirmed=True,
+    )
+    fixtures["round"] //= 3
+    fixtures["finished"] = fixtures["kickoff"] < NOW
+
+    def no_lineups() -> pd.DataFrame:
+        raise FileNotFoundError("no line-ups")
+
+    monkeypatch.setattr(data, "load_matches", lambda: played)
+    monkeypatch.setattr(data, "load_fixtures", lambda: fixtures.reset_index(drop=True))
+    monkeypatch.setattr(data, "load_lineups", no_lineups)
+    monkeypatch.setattr(data, "now", lambda: NOW)
+    monkeypatch.setattr(data, "SIMULATIONS", 200)
+    data.forget()
+    return played
+
+
+def _script(name: str) -> None:
+    """The program Streamlit runs for one page: it may only use what it imports itself."""
+    from seriea.web import pages
+
+    getattr(pages, name)()
+
+
+def _open(name: str) -> AppTest:
+    """Open a page and make sure that it had nothing to complain about."""
+    page = AppTest.from_function(_script, args=(name,), default_timeout=60).run()
+    assert not page.exception
+    return page
+
+
+def _text(page: AppTest) -> str:
+    """Everything the page says in words."""
+    kinds: list[Any] = [page.title, page.header, page.subheader, page.markdown, page.caption]
+    kinds += [page.info, page.warning, page.error]
+    return "\n".join(str(element.value) for kind in kinds for element in kind)
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_every_page_explains_itself_and_names_author_and_sources(name: str) -> None:
+    """Like the notebooks: a few words at the top, author and sources at the bottom."""
+    page = _open(name)
+    text = _text(page)
+    assert len(page.title) == 1
+    assert "Diego Guerini" in text
+    assert "football-data.co.uk" in text and CREDIT in text
+    assert "betting advice" in text
+
+
+def test_the_whole_app_opens_on_the_next_round() -> None:
+    """The program that ``seriea web`` starts, with its menu."""
+    page = AppTest.from_file(str(server.APP), default_timeout=60).run()
+    assert not page.exception
+    assert page.title[0].value == "The next round"
+
+
+def test_the_next_round_shows_the_forecasts_and_the_scores_of_a_match(
+    league: pd.DataFrame,
+) -> None:
+    """All the matches in the table; the one chosen below, score by score."""
+    page = _open("next_round")
+    table = page.dataframe[0].value
+    assert len(table) == 3
+    assert {"match", "1", "X", "2"} <= set(table.columns)
+
+    chosen = str(table["match"].iloc[1])
+    page.selectbox[0].set_value(chosen).run()
+    assert not page.exception
+    assert chosen in _text(page)
+    assert [metric.label for metric in page.metric][:3] == ["Home win", "Draw", "Away win"]
+
+
+def test_opening_a_page_records_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Only ``seriea predict`` writes in the record: looking must leave no trace."""
+    from seriea import record
+
+    def forbidden(*args: object, **kwargs: object) -> int:
+        raise AssertionError("the web app must not write forecasts")
+
+    monkeypatch.setattr(record, "record_forecasts", forbidden)
+    monkeypatch.setattr(record, "write_bytes_atomic", forbidden)
+    for name in PAGES:
+        _open(name)
+
+
+def test_the_season_page_shows_every_team() -> None:
+    """The six teams of the league, with their chances."""
+    table = _open("season").dataframe[0].value
+    assert len(table) == 6
+    assert {"points", "final points", "title", "relegation"} <= set(table.columns)
+
+
+def test_at_most_four_teams_can_be_compared() -> None:
+    """The chart has four colours, so the choice stops there."""
+    page = _open("teams")
+    choice = page.multiselect[0]
+    assert choice.proto.max_selections == 4
+    choice.set_value(["Team A", "Team F"]).run()
+    assert not page.exception
+
+
+def test_without_the_data_the_app_says_what_to_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Someone who has just installed the project sees a sentence, not a traceback."""
+
+    def missing() -> pd.DataFrame:
+        raise FileNotFoundError("run `seriea update` first")
+
+    monkeypatch.setattr(data, "load_matches", missing)
+    monkeypatch.setattr(data, "load_fixtures", missing)
+    for name in ("next_round", "season", "teams"):
+        page = _open(name)
+        assert "seriea update" in page.error[0].value
+        assert "Diego Guerini" in _text(page)
+
+
+def test_a_finished_season_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In summer there is nothing to forecast, and the pages say so."""
+    whole = synthetic_league(seasons=3)
+    monkeypatch.setattr(data, "load_matches", lambda: whole)
+    fixtures = data.load_fixtures().assign(finished=True)
+    monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
+    for name in ("next_round", "season"):
+        assert len(_open(name).info) == 1
+
+
+def test_missing_results_are_announced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A match that is over but not in the table makes the forecasts older than they look."""
+    fixtures = data.load_fixtures()
+    late = fixtures.index[~fixtures["finished"]][0]
+    fixtures.loc[late, "finished"] = True
+    monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
+    assert "seriea update" in _open("next_round").warning[0].value
+
+
+def test_the_server_only_listens_to_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Streamlit would listen to the whole network, report its use and ask for an email.
+
+    ``seriea web`` turns all of it off, whatever the user's own settings are.
+    """
+    started: list[list[str]] = []
+    monkeypatch.setattr(server, "_streamlit", started.append)
+    assert cli.main(["web", "--port", "8600"]) == 0
+    (options,) = started
+    assert options[:2] == ["run", str(server.APP)]
+    assert {
+        "--server.address=127.0.0.1",
+        "--server.port=8600",
+        "--browser.gatherUsageStats=false",
+        "--server.showEmailPrompt=false",
+    } <= set(options)
+
+
+def test_without_streamlit_the_command_says_how_to_install_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Streamlit is an optional dependency: the command line works without it."""
+
+    def absent(options: list[str]) -> None:
+        raise ModuleNotFoundError("No module named 'streamlit'", name="streamlit")
+
+    monkeypatch.setattr(server, "_streamlit", absent)
+    assert cli.main(["web"]) == 1
+    assert "requirements-dev.txt" in caplog.text
