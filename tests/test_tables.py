@@ -39,8 +39,9 @@ def test_columns_without_a_single_value_are_left_out() -> None:
     forecast = _forecast()
     assert forecast_table(forecast).columns.tolist() == ["kick-off", "match", "1", "X", "2"]
 
-    forecast.loc[0, ["bookmakers_home", "bookmakers_draw", "bookmakers_away"]] = [0.4, 0.3, 0.3]
-    forecast.loc[0, ["home_missing", "squads"]] = [0.12, "last match"]
+    odds = {"bookmakers_home": 0.4, "bookmakers_draw": 0.3, "bookmakers_away": 0.3}
+    for column, value in {**odds, "home_missing": 0.12, "squads": "last match"}.items():
+        forecast.loc[0, column] = value
     table = forecast_table(forecast)
     assert table["bookmakers 1"].tolist() == ["40%", "-"]
     assert table["missing home"].tolist() == ["12%", "-"]

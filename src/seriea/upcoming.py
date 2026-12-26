@@ -34,6 +34,8 @@ from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.models.absences import ABSENCE_WEIGHTS, SQUAD_WEIGHTS, AbsencesModel
 from seriea.models.bookmakers import BookmakerModel, odds_columns
 from seriea.models.calibration import calibrated_past_odds
+from seriea.models.dixon_coles import RHO_COLUMN
+from seriea.models.poisson import GOAL_COLUMNS
 
 MAX_ROUND_LENGTH = pd.Timedelta(days=4)
 """A match of the round further than this from the first one was postponed."""
@@ -107,6 +109,10 @@ def forecast_round(
         their odds are out; the share of missing regulars of each side
         (``home_missing``, ``away_missing``); and ``squads``, where that share
         was read: ``"announced"``, ``"last match"`` or ``"unknown"``.
+        The goals each side is expected to score and the dependence between
+        low scores (``low_score_rho``) are there too: they give the
+        probability of every score (:mod:`seriea.models.scores`), as the goals
+        model sees it before the corrections of the three probabilities.
     """
     base = calibrated_past_odds()
     bookmakers = BookmakerModel("avg")
@@ -149,6 +155,7 @@ def forecast_round(
         },
         **{name: missing[name] for name in MISSING_COLUMNS},
         squads=squads,
+        **{name: table.loc[coming, name].to_numpy() for name in (*GOAL_COLUMNS, RHO_COLUMN)},
     )
 
 
