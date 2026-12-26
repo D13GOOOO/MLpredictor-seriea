@@ -1,4 +1,4 @@
-"""Tests for how the web app looks (``seriea.web.kits``, ``seriea.web.blocks``).
+"""Tests for how the web app looks (``seriea.web.badges``, ``seriea.web.blocks``).
 
 Whether a page is beautiful is for people to say. Tests can check what must
 not break behind the looks: every club has its colours, the numbers on the
@@ -6,7 +6,7 @@ page are those of the tables, and names from outside cannot become code.
 """
 
 import re
-from itertools import combinations
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +15,7 @@ import pandas as pd
 from seriea.models.poisson import TeamStrengths
 from seriea.teams import CANONICAL_TEAMS
 from seriea.web import blocks, server
-from seriea.web.kits import KITS, swatch
+from seriea.web.badges import BADGES, badge, draw, stylesheet
 
 FIXTURE = pd.Series(
     {
@@ -35,37 +35,33 @@ def _plain(html: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
 
 
-def test_every_club_has_its_colours() -> None:
-    """A newly promoted side needs a kit too: this test is the reminder."""
-    assert set(KITS) == CANONICAL_TEAMS
+def test_every_club_has_its_emblem() -> None:
+    """A newly promoted side needs one too: this test is the reminder."""
+    assert set(BADGES) == CANONICAL_TEAMS
+    style = stylesheet()
+    for team in BADGES:
+        (name,) = re.findall(r"badge-\w+", badge(team))
+        assert f".{name}{{" in style
 
 
-def test_neighbouring_colours_can_be_told_apart() -> None:
-    """No two clubs of the current season wear exactly the same swatch."""
-    clubs = [
-        "Atalanta",
-        "Bologna",
-        "Cagliari",
-        "Como",
-        "Fiorentina",
-        "Frosinone",
-        "Genoa",
-        "Inter",
-        "Juventus",
-        "Lazio",
-        "Lecce",
-        "Milan",
-        "Monza",
-        "Napoli",
-        "Parma",
-        "Roma",
-        "Sassuolo",
-        "Torino",
-        "Udinese",
-        "Venezia",
-    ]
-    for one, other in combinations(clubs, 2):
-        assert swatch(one) != swatch(other), (one, other)
+def test_no_two_emblems_are_the_same() -> None:
+    """Not even those of clubs with the same colours."""
+    drawings = {draw(emblem) for emblem in BADGES.values()}
+    assert len(drawings) == len(BADGES)
+
+
+def test_an_emblem_is_a_drawing_that_contacts_nobody() -> None:
+    """Well-formed, with no link inside: the figures are in the project."""
+    for team, emblem in BADGES.items():
+        drawing = ElementTree.fromstring(draw(emblem))  # noqa: S314 (drawn here, not downloaded)
+        assert drawing.tag.endswith("svg"), team
+        assert "href" not in draw(emblem)
+
+
+def test_a_club_without_an_emblem_gets_a_plain_shield() -> None:
+    """The page must not break on the day a new club comes up."""
+    assert "badge-unknown" in badge("Newcomers")
+    assert ".badge-unknown{" in stylesheet()
 
 
 def test_a_match_shows_its_time_teams_and_chances() -> None:

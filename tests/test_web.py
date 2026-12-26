@@ -91,6 +91,13 @@ def test_every_page_explains_itself_and_names_author_and_sources(name: str) -> N
     assert "betting advice" in text
 
 
+def test_the_authors_of_the_figures_are_credited() -> None:
+    """Their license asks for it. The page also says that the emblems are not the real crests."""
+    text = _text(_open("about"))
+    assert "Lorc" in text and "Delapouite" in text and "CC BY 3.0" in text
+    assert "not the official crests" in text
+
+
 def test_the_whole_app_opens_on_the_next_round() -> None:
     """The program that ``seriea web`` starts, with its menu."""
     page = AppTest.from_file(str(server.APP), default_timeout=60).run()
