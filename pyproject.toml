@@ -40,9 +40,8 @@ notebooks = [
     "matplotlib>=3.10",
     "nbclient>=0.10",
 ]
-# The web app (seriea.web), which draws the same charts.
+# The web app (seriea.web).
 web = [
-    "matplotlib>=3.10",
     "streamlit>=1.50",
 ]
 
@@ -51,6 +50,10 @@ seriea = "seriea.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# What the web app needs besides the code: its style, its icon and its font.
+[tool.setuptools.package-data]
+"seriea.web" = ["style.css", "static/*"]
 
 # --- Tests -------------------------------------------------------------------
 

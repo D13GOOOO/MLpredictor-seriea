@@ -1,8 +1,9 @@
 """The pages of the web app.
 
 Each page is a function. It opens with a few words on what it shows and how to
-read it, and closes with the author and the sources, like the notebooks. In
-between there are charts, each with a table that holds its numbers.
+read it, and closes with the author and the sources, like the notebooks. What
+is in between is drawn by :mod:`seriea.web.blocks`; Streamlit does the controls
+and the one chart to explore with the mouse.
 
 When something is missing, for instance because the data were never
 downloaded, the page says what to do instead of failing (:func:`_explained`).
@@ -10,262 +11,390 @@ downloaded, the page says what to do instead of failing (:func:`_explained`).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from seriea.charts import (
-    SERIES_COLORS,
-    lines_chart,
-    places_chart,
-    points_chart,
-    round_chart,
-    score_chart,
-    strength_map,
-)
 from seriea.data.fixtures import CREDIT
-from seriea.forecasts import PROBABILITY_COLUMNS
 from seriea.models.dixon_coles import score_tables
-from seriea.models.poisson import GOAL_COLUMNS
-from seriea.tables import forecast_table, season_table
+from seriea.simulation.season import SimulatedSeason
+from seriea.tables import ITALY, chance
 from seriea.upcoming import SeasonOverError, unknown_results
-from seriea.web import data
+from seriea.web import blocks, data
 
 REPOSITORY = "https://github.com/D13GOOOO/MLpredictor-seriea"
 """Where the code, the documents and the notebooks can be read."""
 
+LINE_COLORS = ("#1759b8", "#d97a00", "#8d3fb0", "#0f9f7f")
+"""The lines of the ratings, in order. Four is as many as can be told apart by
+everyone, colour-blind people included."""
+
 FOOTER = f"""
-**Serie A Predictor**, by **Diego Guerini** · Copyright (c) 2026, all rights reserved
-([license]({REPOSITORY}/blob/master/LICENSE)).
-Results, statistics and odds: [football-data.co.uk](https://www.football-data.co.uk/).
-Fixtures: [football-data.org](https://www.football-data.org/). {CREDIT}.
-xG: [Understat](https://understat.com/), from the
-[Internet Archive](https://web.archive.org/).
-Line-ups: [Highlightly](https://highlightly.net/).
-Nothing here is betting advice.
+<footer>
+<div><strong>Serie A Predictor</strong>
+<p>Designed and built by Diego Guerini.<br>Copyright 2026, all rights reserved
+(<a href="{REPOSITORY}/blob/master/LICENSE">license</a>).</p>
+<p>Nothing here is betting advice.</p></div>
+<div><strong>Sources</strong>
+<ul>
+<li>Results, statistics and odds: <a href="https://www.football-data.co.uk/">football-data.co.uk</a></li>
+<li>Fixtures: <a href="https://www.football-data.org/">football-data.org</a>. {CREDIT}</li>
+<li>Expected goals: <a href="https://understat.com/">Understat</a>, from the
+<a href="https://web.archive.org/">Internet Archive</a></li>
+<li>Line-ups: <a href="https://highlightly.net/">Highlightly</a></li>
+</ul></div>
+</footer>
 """
 
 
-@contextmanager
-def _page(title: str, summary: str) -> Iterator[None]:
-    """The frame of every page: title and summary above, author and sources below."""
-    st.title(title)
-    st.markdown(summary)
-    with _explained():
-        yield
-    st.divider()
-    st.caption(FOOTER)
+def _hero(
+    title: str, summary: str, note: str = "", clubs: Sequence[str] = (), *, key: str = "hero"
+) -> None:
+    """The top of a page (:func:`seriea.web.blocks.hero`), on its blue background."""
+    with st.container(key=key):
+        st.html(blocks.hero(title, summary, note, clubs))
 
 
 @contextmanager
-def _explained() -> Iterator[None]:
-    """Turn what can go wrong in normal use into a sentence on the page."""
+def _explained(title: str) -> Iterator[None]:
+    """Turn what can go wrong in normal use into a page that says what to do.
+
+    Args:
+        title: The title of the page, if it stops before showing its own.
+    """
     try:
         yield
     except FileNotFoundError as error:
-        st.error(f"Some data are missing. {error}")
+        _hero(title, "Some of the data this page needs are not on this computer yet.")
+        st.html(blocks.notice(str(error)))
     except SeasonOverError as error:
-        st.info(f"The season is over: there is nothing left to forecast. {error}")
+        _hero(title, "The season is over: there is nothing left to forecast.")
+        st.html(blocks.notice(str(error)))
+    st.html(FOOTER)
 
 
-def _say_how_old() -> None:
-    """Up to when the data go, and a warning if results are missing."""
-    matches = data.matches()
-    st.caption(f"With the matches played up to {matches['date'].max():%d %B %Y}.")
-    late = len(unknown_results(matches, data.fixtures()))
+def _known_until() -> str:
+    """Up to when the data go."""
+    last = data.matches()["date"].max()
+    return f"With the results up to {last.day} {last:%B %Y}"
+
+
+def _warn_if_late() -> None:
+    """Say so if some matches have been played but their results are not known."""
+    late = len(unknown_results(data.matches(), data.fixtures()))
     if late:
-        st.warning(
-            f"{late} matches already played are not in the data yet, and the forecasts do not "
-            "know their results. Run `seriea update`, then reload the page."
+        what = "1 match already played is" if late == 1 else f"{late} matches already played are"
+        st.html(
+            blocks.notice(
+                f"{what} not in the data yet, and the forecasts do not know the result. "
+                "Run seriea update, then reload the page."
+            )
         )
 
 
 def next_round() -> None:
     """The forecasts of the next round and, for one match, of every score."""
-    with _page(
-        "The next round",
-        "How likely each result is, for the matches about to be played. A chance of 60% does "
-        "not mean that the team will win: out of ten matches like that one, it wins about six.",
-    ):
-        _say_how_old()
-        forecast = data.round_forecast()
-        st.pyplot(
-            round_chart(forecast),
-            alt="For each match, the chances of a home win, a draw and an away win",
+    with _explained("Next round"):
+        coming = data.coming()
+        _hero(
+            _round_name(),
+            "How likely each result is. A 60% chance is not a promise: out of ten matches like "
+            "that one, the team wins about six.",
+            _known_until(),
+            coming[["home_team", "away_team"]].to_numpy().ravel().tolist(),
         )
-        table = forecast_table(forecast)
-        st.dataframe(table, hide_index=True)
-        st.caption(_notes(forecast))
+        _warn_if_late()
+        forecast = data.round_forecast()  # slow the first time: the title is already there
+        chosen = min(int(st.session_state.get("match", 0)), len(forecast) - 1)
+        fixtures, details = st.columns([1.35, 1], gap="large")
+        with fixtures:
+            _fixture_list(forecast, chosen)
+            st.html(blocks.small_print(_notes(forecast)))
+        with details, st.container(key="details"):
+            match = forecast.iloc[[chosen]]
+            st.html(blocks.match_card(match.iloc[0], score_tables(match)[0]))
 
-        st.subheader("One match, score by score")
-        number = table["match"].tolist().index(st.selectbox("Match", table["match"]))
-        _one_match(forecast.iloc[[number]])
+
+def _round_name() -> str:
+    """ "Round 17", or "Rounds 17 and 20" when a postponed match falls in between."""
+    rounds = sorted(int(number) for number in data.coming()["round"].unique())
+    if len(rounds) == 1:
+        return f"Round {rounds[0]}"
+    return f"Rounds {', '.join(map(str, rounds[:-1]))} and {rounds[-1]}"
 
 
-def _notes(forecast: pd.DataFrame) -> str:
-    """How to read the table, including what it does not have yet."""
-    notes = ["Italian time. 1 = home win, X = draw, 2 = away win."]
-    if not forecast["confirmed"].all():
-        notes.append("(?) means that the day is still provisional.")
+def _choose(number: int) -> None:
+    st.session_state["match"] = number
+
+
+def _fixture_list(forecast: pd.DataFrame, chosen: int) -> None:
+    """The matches day by day. The whole row can be pressed: a button lies over it."""
+    days = forecast["kickoff"].dt.tz_convert(ITALY).dt.date
+    with st.container(key="fixtures", gap=None):
+        for number, (_, match) in enumerate(forecast.iterrows()):
+            if number == 0 or days.iloc[number] != days.iloc[number - 1]:
+                st.html(blocks.day_title(match["kickoff"]))
+            with st.container(key=f"fixture-{number}", gap=None):
+                st.html(blocks.fixture_row(match, chosen=number == chosen))
+                st.button(
+                    f"Show the scores of {match['home_team']} - {match['away_team']}",
+                    key=f"pick-{number}",
+                    on_click=_choose,
+                    args=(number,),
+                )
+
+
+def _notes(forecast: pd.DataFrame) -> list[str]:
+    """How to read the list, including what it does not have yet."""
+    notes = [
+        "Choose a match to see its scores.",
+        "From the left: home win, draw, away win. Italian time.",
+    ]
     if forecast["bookmakers_home"].isna().all():
         notes.append("The bookmakers' odds come out a few days before the round.")
     if (forecast["squads"] == "unknown").all():
         notes.append("The missing regulars are not known, so the forecast does not count them.")
     else:
         notes.append(
-            "Missing: the share of each side's recent minutes played by those absent from its "
-            "last squad. An hour before kick-off, `seriea predict --squads` reads the new ones."
+            "The missing regulars are those absent from each side's last squad, counted by the "
+            "minutes they play."
         )
-    return " ".join(notes)
-
-
-def _one_match(match: pd.DataFrame) -> None:
-    """The chances of one match, given as a table with a single row, and of its scores."""
-    home, away = str(match["home_team"].iloc[0]), str(match["away_team"].iloc[0])
-    st.markdown(f"**{home} - {away}**")
-    chances = match[PROBABILITY_COLUMNS].to_numpy(dtype=float)[0]
-    for column, name, chance in zip(
-        st.columns(3), ("Home win", "Draw", "Away win"), chances, strict=True
-    ):
-        column.metric(name, f"{chance:.0%}")
-
-    scores = score_tables(match)[0]
-    st.pyplot(score_chart(scores, home, away), alt=f"The chances of each score of {home} - {away}")
-    goals = match[GOAL_COLUMNS].to_numpy(dtype=float)[0]
-    best = np.unravel_index(scores.argmax(), scores.shape)
-    st.caption(
-        f"Goals expected: {home} {goals[0]:.1f}, {away} {goals[1]:.1f}. The most likely score is "
-        f"{best[0]}-{best[1]}, with {scores.max():.0%}: even the best guess is usually wrong. The "
-        "scores come from the goals model as it is, while the three chances above are corrected "
-        "afterwards (draws, missing regulars), so adding up the cells may give slightly "
-        "different numbers."
+    notes.append(
+        "The scores come from the goals model as it is, while the three chances are corrected "
+        "afterwards: adding up the cells may give slightly different numbers."
     )
+    return notes
 
 
 def season() -> None:
-    """How the season may end: chances, places and points."""
-    with _page(
-        "How the season may end",
-        "The matches left are played on the computer ten thousand times, each time drawing the "
-        "scores from the model's chances. A team that comes first in 6,000 of these seasons has "
-        "a 60% chance of the title. On past seasons, such chances came true about as often as "
-        "they said.",
-    ):
-        _say_how_old()
-        simulated = data.simulated_season()
+    """How the season may end: chances, points and places."""
+    with _explained("The season"):
+        top = st.empty()
+        with top.container():  # what to look at while the seasons are being played
+            _hero(
+                "How the season may end",
+                "The computer is playing the matches left.",
+                key="hero-waiting",
+            )
+        try:
+            simulated = data.simulated_season()
+        finally:
+            top.empty()
         summary = simulated.summary()
-        st.dataframe(season_table(summary).rename_axis("team"), height="content")
-        st.caption(
-            "Final points: the average, and the range that holds 80% of the simulated seasons. "
-            '"-" means in none of them. The chances are about places in the table: who goes to '
-            "which European cup also depends on the cups."
+        first = str(summary["title"].idxmax())
+        with top.container():
+            _hero(
+                f"{first} win the title {chance(float(summary['title'].max()))} of the time",
+                f"The computer plays the matches left {len(simulated.positions):,} times, drawing "
+                "the scores from the model's chances, and counts how each season ends.",
+                _known_until(),
+                summary.index.astype(str).tolist(),
+            )
+        _warn_if_late()
+        st.html(blocks.heading("The final table"))
+        st.html(blocks.season_table(summary))
+        st.html(
+            blocks.small_print(
+                [
+                    "Points at the end: the average. Likely range: 80% of the simulated seasons "
+                    "fall in it; the hollow dot is the points of today.",
+                    'A "-" means that it never happened in the simulations.',
+                    "The chances are about places in the table: who goes to which European cup "
+                    "also depends on the cups.",
+                    "On past seasons, chances like these came true about as often as they said.",
+                ]
+            )
         )
-        st.subheader("Every place")
-        st.pyplot(places_chart(simulated), alt="How often each team ends in each place")
-        st.subheader("The points")
-        st.pyplot(points_chart(summary), alt="The points of each team today and at the end")
+        st.html(
+            blocks.heading(
+                "Every place", "How often each team ends in each place, from 1st to last."
+            )
+        )
+        st.html(blocks.places_grid(*_places(simulated)))
+
+
+def _places(simulated: SimulatedSeason) -> tuple[list[str], np.ndarray]:
+    """The teams, best first, and how often each one ends in each place."""
+    order = [simulated.teams.index(name) for name in simulated.summary().index]
+    places = np.arange(1, len(order) + 1)
+    shares = (simulated.positions[:, order, None] == places).mean(axis=0)
+    return [simulated.teams[number] for number in order], shares
 
 
 def teams() -> None:
     """How strong the teams are today, and how they got there."""
-    with _page(
-        "The teams",
-        "Two ways of measuring a team. The first has two numbers, how well it attacks and how "
-        "well it defends, learned from goals, chances and the odds of past matches. The second "
-        "has only one, the Elo rating: it goes up with the wins, down with the defeats, and "
-        "more if the result was a surprise.",
-    ):
+    with _explained("The teams"):
         matches = data.matches()
         latest = matches["season"].iloc[-1]
         current = sorted(matches.loc[matches["season"] == latest, "home_team"].astype(str).unique())
         history = data.ratings()
-
-        st.subheader("Today")
-        with _explained():
-            st.pyplot(
-                strength_map(data.strengths().strengths, current),
-                alt="The attack and the defence of each team",
-            )
-            st.caption("The best teams are at the top right. 0 is an average team.")
-
-        st.subheader("Over the years")
-        years = (int(history.index.min().year), int(history.index.max().year))
-        since = st.slider("Since", *years, value=max(years[0], years[1] - 10))
-        shown = history.loc[str(since) :].dropna(axis="columns", how="all")
-        ranking = shown[current].ffill().iloc[-1].sort_values(ascending=False)
-        chosen = st.multiselect(
-            "Teams, up to four",
-            shown.columns.tolist(),
-            default=ranking.index[:3].tolist(),
-            max_selections=len(SERIES_COLORS),
+        ranking = history[current].ffill().iloc[-1].sort_values(ascending=False)
+        _hero(
+            "The strength of every team",
+            "Two ways of measuring a team: how well it attacks and defends, learned from goals, "
+            "chances and past odds, and one overall rating that goes up with the wins and down "
+            "with the defeats.",
+            _known_until(),
+            ranking.index.astype(str).tolist(),
         )
-        if chosen:
-            st.pyplot(
-                lines_chart(shown[chosen], "Elo ratings", "rating"),
-                alt=f"The Elo ratings of {', '.join(chosen)}",
+        st.html(
+            blocks.heading(
+                "Attack and defence",
+                "The further to the right, the more a team scores; the higher, the less it "
+                "concedes. The two lines cross at the average team.",
             )
-            st.caption("A line that stops is a team that was not in Serie A.")
-        st.dataframe(
-            pd.DataFrame({"team": ranking.index, "Elo": ranking.round().astype(int)}),
-            hide_index=True,
-            height="content",
         )
+        try:
+            st.html(blocks.strength_map(data.strengths().strengths, current))
+        except (FileNotFoundError, SeasonOverError) as error:
+            st.html(blocks.notice(f"The map needs matches still to be played. {error}"))
+
+        st.html(
+            blocks.heading(
+                "Ratings over the years",
+                "The Elo rating: a win against a stronger side is worth more. A line that stops "
+                "is a team that was not in Serie A.",
+            )
+        )
+        chart, table = st.columns([1.7, 1], gap="large")
+        with chart:
+            _rating_history(history, ranking)
+        with table:
+            st.html(blocks.ranking(ranking))
+
+
+def _rating_history(history: pd.DataFrame, ranking: pd.Series) -> None:
+    """The ratings of up to four teams, to be explored with the mouse."""
+    years = (int(history.index.min().year), int(history.index.max().year))
+    since = st.slider("From", *years, value=max(years[0], years[1] - 10))
+    shown = history.loc[str(since) :].dropna(axis="columns", how="all")
+    chosen = st.multiselect(
+        "Teams, up to four",
+        shown.columns.tolist(),
+        default=[name for name in ranking.index[:3] if name in shown],
+        max_selections=len(LINE_COLORS),
+    )
+    if chosen:
+        st.echarts_chart(
+            _lines(shown[chosen]),
+            height=640,
+            alt=f"The ratings of {', '.join(chosen)} since {since}",
+        )
+
+
+def _lines(ratings: pd.DataFrame) -> dict[str, object]:
+    """The chart of the ratings, as ECharts wants it described."""
+    names: Sequence[str] = ratings.columns.tolist()
+    source = ratings.round().rename_axis("date").reset_index()
+    return {
+        "color": list(LINE_COLORS),
+        "dataset": {"source": source},
+        "grid": {"left": 0, "right": 12, "top": 44, "bottom": 4, "containLabel": True},
+        "legend": {"top": 0, "left": 0, "icon": "roundRect", "itemHeight": 4, "itemWidth": 18},
+        "tooltip": {"trigger": "axis"},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "scale": True, "axisLabel": {"formatter": "%.0f"}},
+        "series": [
+            {
+                "type": "line",
+                "name": name,
+                "encode": {"x": "date", "y": name},
+                "showSymbol": False,
+                "lineStyle": {"width": 2},
+            }
+            for name in names
+        ],
+    }
 
 
 def about() -> None:
     """What the project does, how good it is, who made it and with whose data."""
-    with _page(
-        "How it works",
-        "A statistical model of Serie A: it learns from past matches how strong each team is, "
-        "and turns that into chances. Here is how, how far to trust it, and where everything "
-        "comes from.",
-    ):
-        st.markdown(ABOUT)
+    with _explained("How it works"):
+        _hero(
+            "How it works",
+            "A statistical model learns from past matches how strong each team is, and turns "
+            "that into chances. Here is how, and how far to trust it.",
+            clubs=CLUBS_OF_THE_COVER,
+        )
+        st.html(METHOD)
+        st.html(
+            blocks.heading(
+                "How far to trust it",
+                "The model was tried on 4,339 matches, from August 2015 to December 2026, each "
+                "time knowing only what came before. This is the average penalty for being wrong "
+                "(the ranked probability score): the shorter the bar, the better the forecasts.",
+            )
+        )
+        st.html(blocks.penalties(PENALTIES, perfect=0.17, worst=0.235))
+        st.html(TRUST)
 
 
-ABOUT = f"""
-### From past matches to chances
+CLUBS_OF_THE_COVER = [
+    "Sampdoria",
+    "Palermo",
+    "Verona",
+    "Parma",
+    "Catania",
+    "Roma",
+    "Udinese",
+    "Napoli",
+    "Cremonese",
+    "Inter",
+    "Lecce",
+    "Bari",
+    "Milan",
+    "Fiorentina",
+    "Genoa",
+    "Juventus",
+    "Sassuolo",
+    "Torino",
+    "Atalanta",
+    "Lazio",
+]
+"""Twenty of the clubs in the data, for a page that is about no season in particular."""
 
-1. **The data.** Every Serie A match since 1993, with shots, chances and odds where they
-   exist, collected and checked by `seriea update`.
-2. **The strengths.** Each team gets a number for its attack and one for its defence.
-   Recent matches count more than old ones. The model also learns from the bookmakers'
-   odds, but only those of matches **already played**, never those of the match it forecasts.
-3. **The chances.** Two strengths and the home advantage give the goals each side can
-   expect; from those comes the chance of every score, and so of every result. A last
-   correction puts the draws right and counts the regulars who are missing.
-4. **The season.** The matches left are played ten thousand times, and the endings counted.
+PENALTIES = (
+    ("Bookmakers", 0.1882, False),
+    ("This model", 0.1895, True),
+    ("Only knowing how often home sides win", 0.2316, False),
+)
+"""The figures of docs/evaluation.md."""
 
-### How far to trust it
-
-The model was tried on the 4,339 matches from August 2015 to December 2026, each time
-knowing only what came before. Its forecasts are close to the bookmakers', who are still a
-little better: an average penalty of 0.1895 against 0.1882 (it is called RPS, and lower is
-better), where someone who only knows how often home sides win gets 0.2316.
-
-This page will not say how the forecasts of this season are doing. The matches from
-January 2027 are kept for one last check at the end of the project, and looking at the
-score along the way would spoil it.
-
-The four [notebooks]({REPOSITORY}/tree/master/notebooks) tell the whole story with charts, and
-the [documents]({REPOSITORY}/tree/master/docs) give every detail, failures included.
-
-### Sources
-
-- [football-data.co.uk](https://www.football-data.co.uk/): results, statistics and odds.
-- [football-data.org](https://www.football-data.org/): the fixture list. {CREDIT}.
-- [Understat](https://understat.com/): the xG of past seasons, from the copies kept by the
-  [Internet Archive](https://web.archive.org/).
-- [Highlightly](https://highlightly.net/): the line-ups of this season, with the user's own key.
-- The methods: the Poisson model of
-  [Maher (1982)](https://doi.org/10.1111/j.1467-9574.1982.tb00782.x), the correction of
-  [Dixon and Coles (1997)](https://doi.org/10.1111/1467-9876.00065), and the ratings that
-  Arpad Elo invented for chess.
-- The [complete list]({REPOSITORY}/blob/master/docs/sources.md), with the sources tried and
-  not used.
-- Software: Python, NumPy, pandas, SciPy, matplotlib and Streamlit.
+METHOD = """
+<ol class="steps">
+<li><h2>Collect the matches</h2><p>Every Serie A match since 1993, with shots, expected goals and
+odds where they exist, checked for mistakes before use.</p></li>
+<li><h2>Measure the teams</h2><p>Each team gets a number for its attack and one for its defence.
+Recent matches count more. The model also learns from the bookmakers' odds, but only from those
+of matches already played.</p></li>
+<li><h2>Forecast the match</h2><p>The two strengths and the home advantage give the goals each side
+can expect, and from those the chance of every score. A last correction puts the draws right and
+counts the regulars who are missing.</p></li>
+<li><h2>Play the season</h2><p>The matches left are played ten thousand times, and the final tables
+are counted.</p></li>
+</ol>
 """
-"""The text of the last page. Its figures are those of docs/evaluation.md."""
+
+TRUST = f"""
+<div class="prose">
+<p class="small-print">The bars start at 0.17, not at zero, to make the differences visible.</p>
+<p>The bookmakers are still a little better. That is no surprise: they know the injuries, the
+line-ups and what thousands of people think of a match.</p>
+<p>You will not find here how the forecasts of this season are doing. The matches from January 2027
+are kept for one last check at the end of the project, and looking at the score along the way would
+spoil it.</p>
+<h2>Read more</h2>
+<p>The four <a href="{REPOSITORY}/tree/master/notebooks">notebooks</a> tell the whole story with
+charts. The <a href="{REPOSITORY}/tree/master/docs">documents</a> give every detail, failures
+included, and the <a href="{REPOSITORY}/blob/master/docs/sources.md">list of sources</a> also has
+those tried and not used.</p>
+<p>The method builds on the Poisson model of
+<a href="https://doi.org/10.1111/j.1467-9574.1982.tb00782.x">Maher (1982)</a>, the correction of
+<a href="https://doi.org/10.1111/1467-9876.00065">Dixon and Coles (1997)</a> and the ratings that
+Arpad Elo invented for chess. The software is Python, with NumPy, pandas, SciPy and Streamlit. The
+typeface is Archivo, by Omnibus-Type, under the SIL Open Font License.</p>
+</div>
+"""

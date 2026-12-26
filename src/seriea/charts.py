@@ -1,8 +1,8 @@
 """The charts of the project, drawn from the tables the rest of the package produces.
 
-The notebooks and the web app show the same things: ratings that move,
-forecasts, simulated seasons. Their charts are drawn here, once, so that they
-look alike and can be tested like any other code. Each function takes a table
+The notebooks show ratings that move, forecasts, simulated seasons. Their
+charts are drawn here, once, so that they look alike and can be tested like any
+other code. (The web app draws its own, in :mod:`seriea.web.blocks`.) Each function takes a table
 or an object the package already returns (a season overview, a comparison of
 models, a simulated season) and gives back a figure. Nothing is computed here
 that a reader could want as a number: the number is in the table.
@@ -36,7 +36,8 @@ from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
-from seriea.forecasts import PROBABILITY_COLUMNS, RESULTS
+from seriea.forecasts import RESULTS
+from seriea.labels import Side, choose_sides
 from seriea.models.poisson import TeamStrengths
 from seriea.simulation.season import SimulatedSeason
 
@@ -64,9 +65,6 @@ COVERAGE_NAMES: Mapping[str, str] = {
     "pinnacle_close_%": "Pinnacle closing odds",
 }
 """The columns of the season overview that say how much is known, and their plain names."""
-
-Box = tuple[float, float, float, float]
-"""A rectangle: its left, bottom, right and top."""
 
 OUTCOME_NAMES: Mapping[str, str] = {"H": "home win", "D": "draw", "A": "away win"}
 """The results as people say them."""
@@ -164,41 +162,6 @@ def coverage_chart(overview: pd.DataFrame) -> Figure:
     axes.set_yticks(range(len(COVERAGE_NAMES)), list(COVERAGE_NAMES.values()))
     bar = figure.colorbar(image, ax=axes, format="%d%%", ticks=[0, 50, 100])
     bar.outline.set_visible(False)
-    return figure
-
-
-def round_chart(forecast: pd.DataFrame) -> Figure:
-    """Draw the forecasts of a round: a bar per match, split among its three results.
-
-    Args:
-        forecast: The table of :func:`seriea.upcoming.forecast_round`.
-
-    Returns:
-        One row per match, in the order of the table: from the left, the
-        chance of a home win, of a draw and of an away win. A share too small
-        for its number is drawn without it.
-    """
-    names = [
-        f"{home} - {away}"
-        for home, away in zip(forecast["home_team"], forecast["away_team"], strict=True)
-    ]
-    figure, axes = _rows_figure(names, "The chances of each result", "")
-    axes.grid(visible=False)
-    axes.set_xlim(0, 1)
-    axes.set_xticks([])
-    start = np.zeros(len(forecast))
-    for color, outcome, column in zip(SERIES_COLORS, RESULTS, PROBABILITY_COLUMNS, strict=False):
-        share = forecast[column].to_numpy(dtype=float)
-        axes.barh(
-            range(len(forecast)), share, left=start, height=0.62, color=color,
-            edgecolor=SURFACE, linewidth=2, label=OUTCOME_NAMES[outcome],
-        )  # fmt: skip
-        for row, value in enumerate(share):
-            if value >= 0.05:
-                middle = start[row] + value / 2
-                axes.text(middle, row, f"{value:.0%}", ha="center", va="center", color=SURFACE)
-        start = start + share
-    _legend_below(figure, axes)
     return figure
 
 
@@ -419,55 +382,33 @@ def _name_points(
     up: Sequence[float],
     names: Sequence[str],
 ) -> None:
-    """Write each name beside its point, where it covers nothing.
-
-    Teams of similar strength have points close together. Each name tries the
-    right of its point, then the left, above and below, and takes the first
-    place free of the other points and of the names already written. If all
-    are taken, it stays on the right.
-    """
+    """Write each name beside its point, where it covers nothing (:mod:`seriea.labels`)."""
     # Everything in printer's points, the unit of the text. The axes take up
     # about 85% of the figure: a rough measure is enough to choose a side.
     size = 0.85 * 72 * np.asarray(figure.get_size_inches())
-    points = np.column_stack(
-        [
-            np.asarray(across, dtype=float) / np.ptp(axes.get_xlim()) * size[0],
-            np.asarray(up, dtype=float) / np.ptp(axes.get_ylim()) * size[1],
-        ]
+    places = zip(
+        np.asarray(across, dtype=float) / np.ptp(axes.get_xlim()) * size[0],
+        np.asarray(up, dtype=float) / np.ptp(axes.get_ylim()) * size[1],
+        strict=True,
     )
-    taken = [(x - 4, y - 4, x + 4, y + 4) for x, y in points]
-    for number, name in enumerate(names):
-        long, tall = 5.8 * len(name), 11.0
-        x, y = points[number]
-        places: list[tuple[tuple[float, float], Literal["left", "right", "center"]]] = [
-            ((7, 0), "left"),
-            ((-7, 0), "right"),
-            ((0, 11), "center"),
-            ((0, -11), "center"),
-        ]
-        start = {"left": 0.0, "right": -long, "center": -long / 2}
-        boxes = []
-        for (dx, dy), side in places:
-            left, bottom = x + dx + start[side], y + dy - tall / 2
-            boxes.append((left, bottom, left + long, bottom + tall))
-        others = taken[:number] + taken[number + 1 :]
-        free = (
-            place
-            for place, box in enumerate(boxes)
-            if not any(_overlap(box, other) for other in others)
-        )
-        best = next(free, 0)
-        taken.append(boxes[best])
-        offset, side = places[best]
+    sides = choose_sides(
+        [(float(x), float(y)) for x, y in places],
+        [5.8 * len(name) for name in names],
+        height=11,
+        mark=4,
+    )
+    offsets: dict[Side, tuple[tuple[int, int], Literal["left", "right", "center"]]] = {
+        "right": ((7, 0), "left"),
+        "left": ((-7, 0), "right"),
+        "above": ((0, 12), "center"),
+        "below": ((0, -12), "center"),
+    }
+    for x, y, name, side in zip(across, up, names, sides, strict=True):
+        offset, align = offsets[side]
         axes.annotate(
-            name, (across[number], up[number]), xytext=offset, textcoords="offset points",
-            ha=side, va="center", color=INK, fontsize=9,
+            name, (x, y), xytext=offset, textcoords="offset points",
+            ha=align, va="center", color=INK, fontsize=9,
         )  # fmt: skip
-
-
-def _overlap(one: Box, other: Box) -> bool:
-    """Whether two rectangles, given as left, bottom, right and top, share any space."""
-    return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
 
 
 def _dress(axes: Axes, title: str, x_label: str = "", y_label: str = "") -> None:

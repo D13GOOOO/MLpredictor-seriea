@@ -65,6 +65,11 @@ def fixtures() -> pd.DataFrame:
     return _fixtures(_stamp())
 
 
+def coming() -> pd.DataFrame:
+    """The fixtures of the next round. Same errors as :func:`round_forecast`."""
+    return next_round(fixtures(), now())
+
+
 def round_forecast() -> pd.DataFrame:
     """The forecasts of the next round (:func:`seriea.upcoming.forecast_round`).
 
@@ -77,9 +82,9 @@ def round_forecast() -> pd.DataFrame:
         SeasonOverError: If there is no match left.
     """
     played = matches()
-    coming = next_round(fixtures(), now())
-    which = tuple(coming["home_team"] + coming["away_team"])
-    return _round_forecast(_stamp(), which, played, coming)
+    matches_ahead = coming()
+    which = tuple(matches_ahead["home_team"] + matches_ahead["away_team"])
+    return _round_forecast(_stamp(), which, played, matches_ahead)
 
 
 def strengths() -> TodayStrengths:

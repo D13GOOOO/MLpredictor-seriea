@@ -11,6 +11,20 @@ from __future__ import annotations
 
 import pandas as pd
 
+ITALY = "Europe/Rome"
+"""The time zone of the kick-offs, as people read them."""
+
+
+def chance(value: float) -> str:
+    """A chance as a whole percentage: "<1%" is not "never", and "-" is.
+
+    Args:
+        value: A share of the simulated seasons, from 0 to 1.
+    """
+    if value in (0.0, 1.0):
+        return "-" if value == 0.0 else "100%"
+    return "<1%" if value < 0.01 else ">99%" if value > 0.99 else f"{value:.0%}"
+
 
 def forecast_table(forecast: pd.DataFrame) -> pd.DataFrame:
     """The forecasts as people read them: whole percentages, Italian time.
@@ -25,7 +39,7 @@ def forecast_table(forecast: pd.DataFrame) -> pd.DataFrame:
         A row per match. A kick-off followed by "(?)" is only a provisional
         date.
     """
-    kickoff = forecast["kickoff"].dt.tz_convert("Europe/Rome")
+    kickoff = forecast["kickoff"].dt.tz_convert(ITALY)
     when = kickoff.dt.strftime("%a %d %b %H:%M")
     provisional = kickoff.dt.strftime("%a %d %b") + "  (?)"
 
@@ -66,12 +80,6 @@ def season_table(summary: pd.DataFrame) -> pd.DataFrame:
         and, in brackets, the range that holds 80% of the simulated seasons;
         "-" means in no simulated season.
     """
-
-    def percent(value: float) -> str:
-        if value in (0.0, 1.0):
-            return "-" if value == 0.0 else "100%"
-        return "<1%" if value < 0.01 else ">99%" if value > 0.99 else f"{value:.0%}"
-
     points = summary["expected_points"].round().astype(int).astype(str)
     around = summary["low"].astype(int).astype(str) + "-" + summary["high"].astype(int).astype(str)
     return pd.DataFrame(
@@ -79,9 +87,9 @@ def season_table(summary: pd.DataFrame) -> pd.DataFrame:
             "played": summary["played"],
             "points": summary["points"],
             "final points": points + " (" + around + ")",
-            "title": summary["title"].map(percent),
-            "top 4": summary["top_4"].map(percent),
-            "top 6": summary["top_6"].map(percent),
-            "relegation": summary["relegation"].map(percent),
+            "title": summary["title"].map(chance),
+            "top 4": summary["top_4"].map(chance),
+            "top 6": summary["top_6"].map(chance),
+            "relegation": summary["relegation"].map(chance),
         }
     ).rename_axis(None)

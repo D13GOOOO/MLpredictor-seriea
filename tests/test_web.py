@@ -95,7 +95,7 @@ def test_the_whole_app_opens_on_the_next_round() -> None:
     """The program that ``seriea web`` starts, with its menu."""
     page = AppTest.from_file(str(server.APP), default_timeout=60).run()
     assert not page.exception
-    assert _titles(page) == ["Round 13"]
+    assert _titles(page) == ["Round 10"]
 
 
 def test_the_next_round_shows_the_forecasts_and_the_scores_of_a_match() -> None:

@@ -11,10 +11,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from seriea.web.kits import KITS, swatch
 
+from seriea.models.poisson import TeamStrengths
 from seriea.teams import CANONICAL_TEAMS
 from seriea.web import blocks, server
+from seriea.web.kits import KITS, swatch
 
 FIXTURE = pd.Series(
     {
@@ -37,12 +38,32 @@ def _plain(html: str) -> str:
 def test_every_club_has_its_colours() -> None:
     """A newly promoted side needs a kit too: this test is the reminder."""
     assert set(KITS) == CANONICAL_TEAMS
-    assert all(swatch(team).startswith("<svg") for team in KITS)
 
 
 def test_neighbouring_colours_can_be_told_apart() -> None:
     """No two clubs of the current season wear exactly the same swatch."""
-    clubs = ["Atalanta", "Bologna", "Cagliari", "Como", "Fiorentina", "Frosinone", "Genoa", "Inter", "Juventus", "Lazio", "Lecce", "Milan", "Monza", "Napoli", "Parma", "Roma", "Sassuolo", "Torino", "Udinese", "Venezia"]
+    clubs = [
+        "Atalanta",
+        "Bologna",
+        "Cagliari",
+        "Como",
+        "Fiorentina",
+        "Frosinone",
+        "Genoa",
+        "Inter",
+        "Juventus",
+        "Lazio",
+        "Lecce",
+        "Milan",
+        "Monza",
+        "Napoli",
+        "Parma",
+        "Roma",
+        "Sassuolo",
+        "Torino",
+        "Udinese",
+        "Venezia",
+    ]
     for one, other in combinations(clubs, 2):
         assert swatch(one) != swatch(other), (one, other)
 
@@ -96,6 +117,23 @@ def test_the_season_table_says_what_the_command_line_says() -> None:
     words = _plain(blocks.season_table(summary))
     for expected in ("Inter", "84", "77 to 92", "&gt;99%", "&lt;1%", "87%"):
         assert expected in words
+
+
+def test_the_map_puts_the_best_teams_at_the_top_right() -> None:
+    """Attack to the right, defence upwards. No drawing in SVG: Streamlit would remove it."""
+    strengths = TeamStrengths(
+        attack={"Inter": 0.5, "Parma": -0.4, "Roma": 0.1},
+        defence={"Inter": 0.4, "Parma": -0.3, "Roma": 0.0},
+        home_advantage=0.2,
+        intercept=0.1,
+    )
+    drawn = blocks.strength_map(strengths, ["Inter", "Parma", "Roma"])
+    assert "<svg" not in drawn
+    places = re.findall(r"left:([\d.]+)%;bottom:([\d.]+)%", drawn)
+    inter, parma, roma = [(float(x), float(y)) for x, y in places]
+    assert parma[0] < roma[0] < inter[0]
+    assert parma[1] < roma[1] < inter[1]
+    assert all(0 < value < 100 for place in (inter, parma, roma) for value in place)
 
 
 def test_text_from_outside_cannot_become_code() -> None:

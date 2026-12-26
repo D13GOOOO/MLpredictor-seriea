@@ -27,8 +27,15 @@ SETTINGS: tuple[str, ...] = (
     "--logger.hideWelcomeMessage=true",  # and with it the offer to install files
     "--server.fileWatcherType=none",  # the code does not change while it runs
     "--client.toolbarMode=minimal",  # no button to publish it online
-    "--theme.base=light",  # the charts are drawn on white
-    "--theme.primaryColor=#257de0",  # the blue of the charts
+    "--server.enableStaticServing=true",  # the font, from this very project
+    # The controls of Streamlit in the same clothes as the rest (style.css).
+    "--theme.base=light",
+    "--theme.font=Archivo",
+    "--theme.primaryColor=#1759b8",
+    "--theme.secondaryBackgroundColor=#f3f6fa",
+    "--theme.textColor=#12203a",
+    "--theme.borderColor=#d5deea",
+    "--theme.baseRadius=6px",
 )
 """The settings that do not depend on the user."""
 

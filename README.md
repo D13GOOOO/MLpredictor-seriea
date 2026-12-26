@@ -300,9 +300,9 @@ interfaces nothing about how a model is fitted.
 7. **Interfaces.** Thin layers over the core library: the `seriea` command
    (no logic of its own, only parsing options and printing), four guided
    notebooks and a Streamlit web app. The package does the work; the
-   interfaces only present it. The charts are part of the package too
-   (`seriea.charts`), so that notebooks and web app draw them in the same way,
-   and tests can check that they show the right numbers.
+   interfaces only present it. What they draw is part of the package too
+   (`seriea.charts` for the notebooks, `seriea.web.blocks` for the web app), so
+   that tests can check that it shows the right numbers.
 
 ### Engineering principles
 
@@ -567,7 +567,8 @@ results led to four adjustments:
 ```
 src/seriea/
 ├── cli.py            the `seriea` command
-├── charts.py         the charts of the notebooks and of the web app
+├── charts.py         the charts of the notebooks
+├── labels.py         where to write names on a map so that none covers another
 ├── config.py         where data is stored
 ├── seasons.py        the Season type ("2025-26")
 ├── teams.py          canonical team names
@@ -613,6 +614,8 @@ src/seriea/
 │   ├── server.py         starting it, for this computer only
 │   ├── app.py            the menu
 │   ├── pages.py          what each page shows
+│   ├── blocks.py         the pieces of the pages: fixture list, tables, map
+│   ├── kits.py           the colours of the clubs
 │   └── data.py           the slow results, computed once
 ├── evaluation/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
@@ -795,6 +798,10 @@ The full survey of the sources considered, used or not, is in
 Elo ratings are computed by the project itself. The plan was to use
 [ClubElo](http://clubelo.com/), but its free API closed in September 2026.
 Many thanks to the people who keep these resources free.
+
+The typeface of the web app is [Archivo](https://github.com/Omnibus-Type/Archivo),
+by Omnibus-Type, under the SIL Open Font License
+([text](src/seriea/web/static/OFL.txt)).
 
 ## Disclaimer
 

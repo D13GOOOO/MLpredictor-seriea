@@ -10,9 +10,10 @@ missing, the page says what to run.
 
 ## The pages
 
-- **Next round.** The chances of a home win, a draw and an away win for each
-  match, in a chart and in a table; the bookmakers' ones too, once their odds
-  are out. Below, one match at a time, the chance of every score.
+- **Next round.** The matches day by day, with the chances of a home win, a
+  draw and an away win. Pressing one shows its details beside the list: the
+  goals expected, the chance of every score and, once they are known, the
+  bookmakers' chances and the missing regulars.
 - **Season.** The title, top four, top six and relegation chances from ten
   thousand simulated seasons ([simulation.md](simulation.md)), how often each
   team ends in each place, and the points today and at the end.
@@ -51,6 +52,26 @@ until the final check ([evaluation.md](evaluation.md)). A page with the right
 and wrong forecasts would be an invitation to look, and then to change the
 model.
 
+## The design
+
+- **The shirts.** Each club is marked by a square of its shirt's fabric
+  (`seriea.web.kits`): stripes, halves or a plain colour with its collar. They
+  are simplified by hand. The crests are registered trademarks and are not
+  used. A newly promoted club needs a line there, and a test says so.
+- **Colour belongs to the data.** Blue is always the home side, grey the draw
+  and amber the away side, in the list, in the bars and in the scores. There is
+  always a number too, for those who cannot tell the colours apart.
+- **One typeface**, [Archivo](https://github.com/Omnibus-Type/Archivo) by
+  Omnibus-Type, wide in the titles and with figures that line up in the tables.
+  It is free (SIL Open Font License) and its file is in the project, so that
+  opening the app contacts no other site.
+- **Everything is drawn in the page**, not as pictures, so it stays sharp at any
+  size. It adapts to narrow windows and can be used from the keyboard.
+
+`style.css` relies on two names internal to Streamlit, to hide its header and
+to set the width of the page. The version of Streamlit is fixed in the
+lockfile: look at the pages after upgrading it.
+
 ## Security
 
 Streamlit is made for sharing pages, and its usual settings reflect that.
@@ -71,12 +92,18 @@ data on ([players.md](players.md)).
 
 ## The code
 
-Four small modules in `seriea.web`: `server` starts the app, `app` is the menu,
-`pages` has a function for each page and `data` computes the slow results and
-keeps them. Charts and tables come from the package (`seriea.charts`,
-`seriea.tables`), like those of the notebooks and of the command line.
+The modules of `seriea.web`:
 
-`tests/test_web.py` opens every page without a browser, on a made-up league. It
+- `server` starts the app;
+- `app` is the top of the site and its menu;
+- `pages` has a function for each page;
+- `blocks` draws the pieces they are made of, as HTML: the fixture list, the
+  tables, the map of the teams;
+- `kits` has the colours of the clubs;
+- `data` computes the slow results and keeps them.
+
+`tests/test_web_design.py` checks that the pieces show the right numbers, that
+every club has its colours and that names cannot become code. `tests/test_web.py` opens every page without a browser, on a made-up league. It
 checks that each page names author and sources, that opening one writes no
 forecast, that missing data give an explanation and not an error, and that the
 server only listens to this computer.
