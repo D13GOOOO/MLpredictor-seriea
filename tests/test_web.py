@@ -12,11 +12,11 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from seriea.web import data, server
 from streamlit.testing.v1 import AppTest
 
 from seriea import cli
 from seriea.data.fixtures import CREDIT
+from seriea.web import data, server
 from tests.helpers import synthetic_league
 
 PAGES = ["next_round", "season", "teams", "about"]
@@ -36,7 +36,7 @@ def league(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
         kickoff=season["date"].dt.tz_localize("UTC") + pd.Timedelta(hours=18),
         confirmed=True,
     )
-    fixtures["round"] //= 3
+    fixtures["round"] //= 2
     fixtures["finished"] = fixtures["kickoff"] < NOW
 
     def no_lineups() -> pd.DataFrame:
@@ -96,7 +96,7 @@ def test_the_next_round_shows_the_forecasts_and_the_scores_of_a_match(
     """All the matches in the table; the one chosen below, score by score."""
     page = _open("next_round")
     table = page.dataframe[0].value
-    assert len(table) == 3
+    assert len(table) == 2
     assert {"match", "1", "X", "2"} <= set(table.columns)
 
     chosen = str(table["match"].iloc[1])
@@ -153,18 +153,20 @@ def test_a_finished_season_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> N
     """In summer there is nothing to forecast, and the pages say so."""
     whole = synthetic_league(seasons=3)
     monkeypatch.setattr(data, "load_matches", lambda: whole)
-    fixtures = data.load_fixtures().assign(finished=True)
+    fixtures = data.fixtures().assign(finished=True)
     monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
+    data.forget()  # the tables read a moment ago
     for name in ("next_round", "season"):
         assert len(_open(name).info) == 1
 
 
 def test_missing_results_are_announced(monkeypatch: pytest.MonkeyPatch) -> None:
     """A match that is over but not in the table makes the forecasts older than they look."""
-    fixtures = data.load_fixtures()
+    fixtures = data.fixtures()
     late = fixtures.index[~fixtures["finished"]][0]
     fixtures.loc[late, "finished"] = True
     monkeypatch.setattr(data, "load_fixtures", lambda: fixtures)
+    data.forget()  # the tables read a moment ago
     assert "seriea update" in _open("next_round").warning[0].value
 
 

@@ -146,6 +146,7 @@ from seriea.simulation.season import SIMULATIONS, WEEKLY_DRIFT, simulate_rest
 from seriea.tables import forecast_table, season_table
 from seriea.teams import UnknownTeamError
 from seriea.upcoming import SeasonOverError, forecast_round, next_round, unknown_results
+from seriea.web import server
 
 log = logging.getLogger("seriea")
 
@@ -164,6 +165,7 @@ _EXPECTED_ERRORS = (
     RecordError,
     SeasonOverError,
     UnknownTeamError,
+    server.WebAppError,
 )
 """Errors that can happen in normal use and whose message explains them well.
 
@@ -331,6 +333,16 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     )
     _print_unknown_results(matches, fixtures)
     print(f"\n{CREDIT}. Odds: football-data.co.uk.")
+    return 0
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    """``seriea web``: the forecasts, the season and the teams in a browser.
+
+    It serves the pages to this computer only, until it is stopped with
+    Ctrl+C (see :mod:`seriea.web`).
+    """
+    server.run(args.port)
     return 0
 
 
@@ -932,6 +944,15 @@ def build_parser() -> argparse.ArgumentParser:
             help=f"simulated seasons for each moment (default: {BACKTEST_SIMULATIONS})",
         )
         judge.set_defaults(handler=handler)
+
+    web = commands.add_parser("web", help="open the web app in the browser")
+    web.add_argument(
+        "--port",
+        type=_positive,
+        default=server.DEFAULT_PORT,
+        help=f"the port of this computer to use (default: {server.DEFAULT_PORT})",
+    )
+    web.set_defaults(handler=cmd_web)
 
     info = commands.add_parser("info", help="summarize the match table")
     info.set_defaults(handler=cmd_info)
