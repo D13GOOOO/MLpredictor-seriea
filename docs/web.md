@@ -22,10 +22,12 @@ missing, the page says what to run.
 
 ## Things worth knowing
 
-**The first opening takes a while, up to a minute.** The model walks through
-thirty years of matches, just as in the backtest. The result is then kept in
-memory until the data change: a `seriea update`, a match that starts or, for
-the season and the strengths, a new day. Nothing is kept on disk.
+**The first opening takes a while: about 40 seconds.** The model walks through
+thirty years of matches, just as in the backtest. It happens twice, once for
+the next round and once for the season and the teams, and it takes longer if
+the pages are opened together. The results are then kept in memory until the
+data change: a `seriea update`, a match that starts or, for the season and the
+strengths, a new day. Nothing is kept on disk.
 
 **It shows what the commands print.** The forecasts are those of `seriea
 predict` and the season is that of `seriea simulate`, since the code is the
