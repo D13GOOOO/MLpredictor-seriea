@@ -6,6 +6,7 @@ the format of Open-Meteo's archive, and records which addresses were asked.
 
 import json
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -122,3 +123,59 @@ def test_update_weather_works_on_arrow_backed_tables(tmp_path: object) -> None:
     weather = update_weather(matches, data_dir=tmp_path, client=_client(session))  # type: ignore[arg-type]
 
     assert weather["match_id"].tolist() == ["m1", "m2"]
+
+
+def _two_matches() -> pd.DataFrame:
+    """One match at the Olimpico and, a month later, one at San Siro."""
+    return pd.DataFrame(
+        {
+            "match_id": ["m1", "m2"],
+            "date": pd.to_datetime(["2020-09-20", "2020-10-20"]),
+            "home_team": ["Roma", "Milan"],
+            "away_team": ["Milan", "Roma"],
+        }
+    )
+
+
+def test_the_weather_already_known_is_not_asked_again(tmp_path: Path) -> None:
+    """Only the new matches: asking for thirty years each time made the archive refuse."""
+    matches = _two_matches()
+    first = FakeSession({f"{ARCHIVE_URL}*": _archive_answer(["2020-09-20"], [25.0], [1.0], [9.0])})
+    update_weather(matches.iloc[:1], data_dir=tmp_path, client=_client(first))
+
+    second = FakeSession({f"{ARCHIVE_URL}*": _archive_answer(["2020-10-20"], [15.0], [2.0], [8.0])})
+    weather = update_weather(matches, data_dir=tmp_path, client=_client(second))
+
+    assert len(second.requested) == 1
+    assert "start_date=2020-10-20" in second.requested[0]
+    assert weather["match_id"].tolist() == ["m1", "m2"]
+    assert weather["temperature_max"].tolist() == [25.0, 15.0]
+
+    third = FakeSession({})
+    again = update_weather(matches, data_dir=tmp_path, client=_client(third))
+    assert third.requested == []
+    pd.testing.assert_frame_equal(again, weather)
+
+
+def test_a_value_the_archive_did_not_have_yet_is_asked_again(tmp_path: Path) -> None:
+    """The last few days arrive late: an empty value is not one already known."""
+    matches = _two_matches().iloc[:1]
+    nothing = float("nan")
+    early = _archive_answer(["2020-09-20"], [nothing], [nothing], [nothing])
+    update_weather(
+        matches, data_dir=tmp_path, client=_client(FakeSession({f"{ARCHIVE_URL}*": early}))
+    )
+
+    late = FakeSession({f"{ARCHIVE_URL}*": _archive_answer(["2020-09-20"], [25.0], [1.0], [9.0])})
+    weather = update_weather(matches, data_dir=tmp_path, client=_client(late))
+    assert weather["temperature_max"].tolist() == [25.0]
+
+
+def test_a_refresh_asks_for_everything(tmp_path: Path) -> None:
+    """``seriea update --refresh`` does not trust what is saved."""
+    matches = _two_matches().iloc[:1]
+    for _ in range(2):
+        answer = _archive_answer(["2020-09-20"], [25.0], [1.0], [9.0])
+        session = FakeSession({f"{ARCHIVE_URL}*": answer})
+        update_weather(matches, data_dir=tmp_path, client=_client(session), refresh=True)
+        assert len(session.requested) == 1

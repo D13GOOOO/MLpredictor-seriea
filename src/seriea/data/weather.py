@@ -6,10 +6,12 @@ non-commercial use under the Creative Commons Attribution 4.0 licence. For
 each match we want the weather at the home team's stadium on the day: the
 highest temperature, the total rain and the strongest wind.
 
-**One request per stadium.** The archive answers for one place and a range
-of dates at a time, so the module asks once per stadium for every day from
-its first to its last home match, and keeps only the match days. Teams that
-share a stadium (Inter and Milan, Roma and Lazio...) share the request. The
+**One request per stadium, for the new matches only.** The archive answers for
+one place and a range of dates at a time, so the module asks once per stadium
+for every day from the first to the last home match whose weather is not saved
+yet, and keeps only the match days. Long ranges weigh as much as many requests,
+and a free service rightly refuses whoever asks for thirty years at every
+update. Teams that share a stadium (Inter and Milan, Roma and Lazio...) share the request. The
 answer is a few hundred kilobytes per stadium, well within the size limit of
 the HTTP client, which also spaces the requests out politely.
 
@@ -101,13 +103,18 @@ def update_weather(
     *,
     data_dir: Path = config.DATA_DIR,
     client: HttpClient | None = None,
+    refresh: bool = False,
 ) -> pd.DataFrame:
-    """Download the weather of every match at its home stadium, save it and return it.
+    """Download the weather of the matches that lack it, save it all and return it.
+
+    The weather of a past day does not change, so what is saved is kept. Only an
+    empty value is asked again: the archive gets the last few days late.
 
     Args:
         matches: The match table, with ``match_id``, ``date`` and ``home_team``.
         data_dir: The root data folder (tests use a temporary folder).
         client: The HTTP client to download with (tests pass a fake one).
+        refresh: Ask again for every match, whatever is saved.
 
     Returns:
         One row per match, in the order of ``matches``: ``match_id`` and the
@@ -131,8 +138,14 @@ def update_weather(
             "longitude": [stadium.longitude for stadium in homes],
         }
     )
-    parts = []
-    for _, games in located.groupby(["latitude", "longitude"], sort=False):
+    path = weather_path(data_dir)
+    parts, missing = [], located
+    if path.exists() and not refresh:
+        saved = load_weather(data_dir).dropna()
+        saved["match_id"] = saved["match_id"].astype(str)
+        parts.append(saved)
+        missing = located[~located["match_id"].isin(saved["match_id"])]
+    for _, games in missing.groupby(["latitude", "longitude"], sort=False):
         days = fetch_weather(
             float(games["latitude"].iloc[0]),
             float(games["longitude"].iloc[0]),
@@ -140,11 +153,11 @@ def update_weather(
             games["date"].max().date(),
             client,
         )
-        parts.append(games[["match_id", "date"]].merge(days, on="date", how="left"))
+        found = games[["match_id", "date"]].merge(days, on="date", how="left")
+        parts.append(found.drop(columns="date"))
     weather = pd.concat(parts).set_index("match_id").loc[located["match_id"]].reset_index()
-    weather = weather.drop(columns="date")
-    write_parquet_atomic(weather, weather_path(data_dir))
-    log.info("Saved the weather of %d matches to %s", len(weather), weather_path(data_dir))
+    write_parquet_atomic(weather, path)
+    log.info("Saved the weather of %d matches (%d new) to %s", len(weather), len(missing), path)
     return weather
 
 

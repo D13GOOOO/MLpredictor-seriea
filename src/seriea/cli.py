@@ -200,13 +200,15 @@ def cmd_update(args: argparse.Namespace) -> int:
     """``seriea update``: download what is needed and rebuild the match table.
 
     After the matches it downloads the weather at each of them (see
-    :mod:`seriea.data.weather`): one request per stadium, about a minute.
+    :mod:`seriea.data.weather`): one request per stadium, about a minute the
+    first time, and only for the new matches afterwards.
     Then the matches the clubs played in the European cups, the Coppa Italia
     and the Supercoppa (see :mod:`seriea.data.cups`): a few hundred articles
     of Wikipedia the first time, about fifteen minutes, and only those of
     the running season afterwards. Last, the summer squad changes of every
     club (see :mod:`seriea.data.squads`), from Italian Wikipedia: twenty
-    articles a season, about ten minutes the first time.
+    articles a season, about ten minutes the first time. The forecasts use none
+    of these three: if a source is down, the update says so and goes on.
 
     Two more steps need a free key each, and are skipped without it. With
     ``FOOTBALL_DATA_ORG_KEY``, the fixture list of the season and the odds of
@@ -218,16 +220,19 @@ def cmd_update(args: argparse.Namespace) -> int:
     matches = update_matches(args.first, args.last, refresh=args.refresh)
     seasons = matches["season"].nunique()
     print(f"OK: {len(matches)} matches across {seasons} seasons.")
-    update_weather(matches)
-    print("OK: weather of every match.")
     cup_seasons = Season.span(max(args.first, FIRST_CUP_SEASON), args.last or Season.current())
-    cups = update_cup_matches(cup_seasons, matches=matches, refresh=args.refresh)
-    print(f"OK: {len(cups)} matches of Serie A clubs in other competitions.")
     # Each season's squad changes need the scorers of the season before.
     first_squads = max(Season(args.first.start_year + 1), FIRST_SQUAD_SEASON)
     squad_seasons = Season.span(first_squads, args.last or Season.current())
-    squads = update_squads(squad_seasons, matches=matches, refresh=args.refresh)
-    print(f"OK: summer squad changes of {len(squads)} club-seasons.")
+    _update_side_source("weather", lambda: update_weather(matches, refresh=args.refresh))
+    _update_side_source(
+        "cup matches",
+        lambda: update_cup_matches(cup_seasons, matches=matches, refresh=args.refresh),
+    )
+    _update_side_source(
+        "summer squad changes",
+        lambda: update_squads(squad_seasons, matches=matches, refresh=args.refresh),
+    )
     season = Season.current()
     key = os.environ.get(FIXTURES_KEY_VARIABLE, "").strip()
     if key:
@@ -244,6 +249,28 @@ def cmd_update(args: argparse.Namespace) -> int:
     else:
         print(f"SKIPPED: line-ups of the current season ({KEY_VARIABLE} is not set).")
     return 0
+
+
+def _update_side_source(name: str, update: Callable[[], pd.DataFrame]) -> None:
+    """Update a table the forecasts do not use, going on if its source is down.
+
+    The weather, the cup matches and the transfers were tried and did not
+    improve the forecasts (``docs/context.md``): only the feature table and the
+    study of the context read them. A site that does not answer must not keep
+    the fixtures and the line-ups from being downloaded. What was saved before
+    stays as it was.
+
+    Args:
+        name: What the table holds, for the message.
+        update: The function that downloads and saves it.
+    """
+    try:
+        print(f"OK: {name}, {len(update())} rows.")
+    except DownloadError as error:
+        print(
+            f"NOT UPDATED: {name}. The forecasts do not need it, and the next update "
+            f"will try again.\n  {error}"
+        )
 
 
 def _count_matches(lineups: pd.DataFrame) -> int:
