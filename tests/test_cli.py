@@ -12,11 +12,13 @@ import pytest
 
 from seriea import cli
 from seriea.context import travel
+from seriea.data.http import DownloadError
 from seriea.evaluation.tuning import RECENCY_GRID
 from seriea.features.table import Sources
 from seriea.models.dixon_coles import DixonColesModel
 from seriea.models.expected_goals import ExpectedGoalsModel
 from seriea.models.poisson import PoissonModel
+from seriea.seasons import Season
 from tests.helpers import synthetic_league, synthetic_stadiums
 
 
@@ -434,3 +436,34 @@ def test_features_check_looks_for_features_that_look_ahead(
     monkeypatch.setattr(cli, "columns_looking_ahead", lambda *args: ["home_elo"])
     assert cli.main(["features", "--check"]) == 1
     assert "home_elo" in capsys.readouterr().out
+
+
+def test_update_goes_on_when_a_side_source_is_down(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Weather, cups and transfers are not in the forecasts: without them the fixtures still come.
+
+    The night before the first sealed match the weather archive refused to
+    answer, and the whole update stopped before the fixtures and the line-ups.
+    """
+
+    def down(*_args: object, **_kwargs: object) -> pd.DataFrame:
+        raise DownloadError("Too many requests")
+
+    league = synthetic_league(seasons=2)
+    fixtures = pd.DataFrame({"finished": [False, True]})
+    lineups = league[["season", "home_team", "away_team"]].assign(season=str(Season.current()))
+    monkeypatch.setattr(cli, "update_matches", lambda *_args, **_kwargs: league)
+    for name in ("update_weather", "update_cup_matches", "update_squads"):
+        monkeypatch.setattr(cli, name, down)
+    monkeypatch.setattr(cli, "update_fixtures", lambda *_args: fixtures)
+    monkeypatch.setattr(cli, "update_lineups", lambda *_args: lineups)
+    monkeypatch.setenv("FOOTBALL_DATA_ORG_KEY", "made-up")
+    monkeypatch.setenv("HIGHLIGHTLY_KEY", "made-up")
+
+    assert cli.main(["update"]) == 0
+
+    output = capsys.readouterr().out
+    assert output.count("NOT UPDATED") == 3
+    assert "1 matches still to be played" in output
+    assert "OK: line-ups" in output
