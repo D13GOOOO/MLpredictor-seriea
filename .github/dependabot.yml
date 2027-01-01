@@ -1,0 +1,9 @@
+# Once a month GitHub proposes, with a pull request, the new versions of the
+# actions used by the automatic checks. The Python libraries are upgraded by hand
+# instead (docs/development.md): a new version may move the forecasts.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

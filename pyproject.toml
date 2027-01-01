@@ -27,11 +27,11 @@ dev = [
     "mypy>=1.13",
     "pandas-stubs",
     "pip-audit",
-    "pip-tools",
     "pytest>=8",
     "ruff>=0.8",
     "scipy-stubs",
     "types-requests",
+    "uv>=0.9",
 ]
 # The guided analyses in notebooks/ and the charts they draw (seriea.charts).
 notebooks = [

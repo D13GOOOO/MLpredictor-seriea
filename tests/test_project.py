@@ -8,6 +8,7 @@ GitHub quietly stop checking.
 import re
 
 import pytest
+from packaging.markers import Marker
 
 from seriea.config import PROJECT_ROOT
 
@@ -30,8 +31,12 @@ def test_the_lockfiles_work_on_every_system() -> None:
     everybody lists both, each with its condition.
     """
     locked = _locked("requirements-dev.txt")
-    assert "win32" in locked["pywinpty"][1]
-    assert "win32" in locked["pexpect"][1]
+    windows = {"sys_platform": "win32", "os_name": "nt"}
+    linux = {"sys_platform": "linux", "os_name": "posix"}
+    for package, on_windows in (("pywinpty", True), ("pexpect", False)):
+        condition = Marker(locked[package][1])
+        assert condition.evaluate(windows) is on_windows
+        assert condition.evaluate(linux) is not on_windows
 
 
 @pytest.mark.parametrize("name", LOCKFILES)

@@ -321,7 +321,7 @@ interfaces nothing about how a model is fitted.
 - **Static checks.** `mypy --strict` for types; `ruff` for style, likely
   bugs and security rules (the checks of *bandit*).
 - **Secure by default.** Network allowlist, no `pickle` for stored data,
-  dependencies pinned with hashes (`pip-tools`) and audited for known
+  dependencies pinned with hashes (`uv`) and audited for known
   vulnerabilities (`pip-audit`).
 
 ### Statistical principles
