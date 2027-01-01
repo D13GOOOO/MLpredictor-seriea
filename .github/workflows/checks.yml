@@ -1,0 +1,76 @@
+# The automatic checks: what a developer runs before every commit
+# (docs/development.md), repeated by GitHub on clean computers that know nothing
+# of the author's. They use no key and no downloaded data: the tests work on
+# made-up leagues.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    # Every Monday morning too: a vulnerability can be discovered in a library
+    # while nobody is touching the project.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+# The checks only need to read the code.
+permissions:
+  contents: read
+
+# A new push makes the checks of the previous one pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.system }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    strategy:
+      # One system failing says nothing about the others: let them all finish.
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    steps:
+      # The actions are somebody else's programs: each is fixed to the
+      # fingerprint of a version, which nobody can change afterwards.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      # The same two commands as the quick start, which is therefore tested too.
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - run: pip install --no-deps -e .
+      - run: pytest
+
+  quality:
+    name: Style, types and vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - run: pip install --no-deps -e .
+      # Each check runs even if the one before it failed: one look shows everything.
+      - run: ruff check .
+      - run: ruff format --check .
+        if: ${{ !cancelled() }}
+      - run: mypy
+        if: ${{ !cancelled() }}
+      # The one exception is explained in docs/development.md ("Dependencies").
+      - run: pip-audit -r requirements-dev.txt --require-hashes --disable-pip --ignore-vuln CVE-2026-137940
+        if: ${{ !cancelled() }}

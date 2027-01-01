@@ -12,8 +12,9 @@ more colourfully the *garden of forking paths*.
 the matches played **from 1 January 2027 onwards**. When the project
 decided on this, on 19 December 2026, none of them had been played yet, so
 no choice could have been influenced by them, even by accident. They stay
-sealed while models are built and tuned; at the end, the final model is
-frozen and judged on them once.
+sealed while models are built and tuned; at the end of the season the final
+models, frozen on 1 January 2027, are judged on them once, by
+:mod:`seriea.evaluation.final_check`.
 
 **How it is enforced.** A promise is easy to break by accident, for
 instance by running ``seriea update`` in February and then ``seriea

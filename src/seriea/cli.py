@@ -30,6 +30,7 @@ Examples::
     seriea simulate                   # the title, top four and relegation odds
     seriea evaluate-simulation        # were past simulations right?
     seriea tune-drift                 # how much strengths change during a season
+    seriea final-check                # judge the final models on the sealed matches, in May 2027
     seriea import-lineups FOLDER      # past line-ups, from a dataset you downloaded (research)
     seriea -v update                  # same as update, with detailed log messages
 
@@ -50,7 +51,7 @@ import pandas as pd
 
 from seriea import __version__
 from seriea.context import CONTEXT_GROUPS, add_context
-from seriea.context.absences import add_absences
+from seriea.context.absences import MISSING_COLUMNS, add_absences
 from seriea.data import load_matches, update_matches
 from seriea.data.cups import FIRST_SEASON as FIRST_CUP_SEASON
 from seriea.data.cups import load_cup_matches, update_cup_matches
@@ -71,7 +72,7 @@ from seriea.data.squads import load_squads, update_squads
 from seriea.data.summary import season_overview
 from seriea.data.validation import DataValidationError
 from seriea.data.weather import load_weather, update_weather
-from seriea.evaluation import holdout
+from seriea.evaluation import final_check, holdout
 from seriea.evaluation.backtest import BacktestError, Model, Prepared, walk_forward
 from seriea.evaluation.metrics import calibration_table, paired_difference
 from seriea.evaluation.report import (
@@ -133,7 +134,7 @@ from seriea.models.past_odds import PastOddsModel
 from seriea.models.poisson import PoissonModel, over_forecast
 from seriea.models.two_speed import TwoSpeedModel
 from seriea.ratings.elo import final_ratings
-from seriea.record import RecordError, record_forecasts
+from seriea.record import RecordError, load_record, record_forecasts
 from seriea.seasons import Season
 from seriea.simulation.backtest import (
     BACKTEST_SIMULATIONS,
@@ -605,6 +606,66 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_final_check(args: argparse.Namespace) -> int:
+    """``seriea final-check``: judge the final models on the sealed matches, once.
+
+    The plan, written before the first of those matches was played, is in
+    ``docs/final-check.md``; the work is done by
+    :mod:`seriea.evaluation.final_check`. Until every match of the season is in
+    the table it stops with an explanation and shows no score.
+
+    First come the verdicts, then what is only described: every model side by
+    side, the forecasts of the last hour, those written down before the
+    matches, and the simulation of the season as it stood at the seal.
+    """
+    matches, season = load_matches(), final_check.FINAL_SEASON
+    opened = final_check.open_seal(matches, season)
+    lineups, record = load_lineups(), load_record()
+    forecasts = final_check.final_forecasts(matches, lineups, opened, season)
+    sealed = matches.loc[opened]
+
+    found = final_check.verdicts(forecasts, matches)
+    decides = next(iter(final_check.PROMISED_GAPS))
+    passed = bool(found["passed"].xs(decides, level="model").all())
+    print(
+        f"The sealed final check: {len(opened)} matches, "
+        f"{sealed['date'].min():%Y-%m-%d} to {sealed['date'].max():%Y-%m-%d}.\n\n"
+        f"{'PASSED' if passed else 'NOT PASSED'}, as decided by {decides}.\n"
+        "The gain must be at least the limit, the gap at most; the overconfidence can\n"
+        "be as far from zero as the limit, on either side (docs/final-check.md).\n"
+    )
+    _print_table(found)
+
+    early, closing = BookmakerModel("avg").name, BookmakerModel("avg_close").name
+    last_hour = {name for name in forecasts if name.endswith("+ squads")} | {closing}
+    days_before = {name: table for name, table in forecasts.items() if name not in last_hour}
+    print("\nDays before the matches, every model:\n")
+    _print_table(compare_models(days_before, matches, reference=early))
+
+    reference = closing if closing in forecasts else early
+    an_hour_before = {name: forecasts[name] for name in forecasts if name in last_hour}
+    an_hour_before[reference] = forecasts[reference]
+    shares = add_absences(matches, lineups, "today").loc[opened, list(MISSING_COLUMNS)]
+    print(
+        "\nAn hour before kick-off, with the squads just published, known for "
+        f"{int(shares.notna().all(axis=1).sum())} matches:\n"
+    )
+    _print_table(compare_models(an_hour_before, matches, reference=reference))
+
+    written = final_check.latest_recorded(record, sealed)
+    print(f"\nForecasts written down before the matches: {len(written)} of {len(opened)}.\n")
+    if len(written):
+        compared = {"written down": written, decides: forecasts[decides], early: forecasts[early]}
+        _print_table(compare_models(compared, matches, reference=early))
+
+    in_season = matches["season"] == season
+    share = 1 - len(opened) / int(in_season.sum())
+    simulated = backtest_simulation(matches, [season], [share], args.simulations)
+    print("\nThe final table, as simulated when the seal began:\n")
+    _print_table(simulation_report(simulated)[["crps", "inside_80"]])
+    return 0
+
+
 def _load_lineups() -> pd.DataFrame | None:
     """The table of line-ups, or ``None``, saying so, if it was never built."""
     try:
@@ -995,6 +1056,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="which bookmaker odds to compare with (default: avg)",
     )
     evaluate.set_defaults(handler=cmd_evaluate)
+
+    final = commands.add_parser(
+        "final-check", help="judge the final models on the sealed matches (from May 2027)"
+    )
+    final.add_argument(
+        "--simulations",
+        type=_positive,
+        default=BACKTEST_SIMULATIONS,
+        help=f"how many seasons to simulate (default: {BACKTEST_SIMULATIONS})",
+    )
+    final.set_defaults(handler=cmd_final_check)
 
     lineups = commands.add_parser(
         "import-lineups", help="read the past line-ups from the research dataset"

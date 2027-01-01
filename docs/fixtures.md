@@ -1,8 +1,8 @@
 # The fixture list and the forecasts of the next round
 
 Until this phase the project only knew matches that were over. `seriea predict`
-needs those still to be played, and the season simulation will need all of
-them.
+needs those still to be played, and so does the season simulation
+([simulation.md](simulation.md)).
 
 ## Choosing the source
 
@@ -86,6 +86,7 @@ running the command again on Monday, after an update, closes the gap.
   the season simulation starts from the strengths of today instead
   ([simulation.md](simulation.md)).
 - The forecasts of the sealed matches, from 1 January 2027, are made but not
-  scored: the final check stays closed (`src/seriea/evaluation/holdout.py`).
+  scored: the final check, which will read them from the record, stays closed
+  until the end of the season ([final-check.md](final-check.md)).
 - They are forecasts, not betting advice: the bookmakers remain slightly
   better.

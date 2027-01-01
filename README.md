@@ -9,15 +9,14 @@ Champions League or be relegated?"* with probabilities that are **honestly
 evaluated**: every model is tested only on matches it has never seen, and
 compared against the bookmakers' odds, the hardest benchmark there is.
 
-> **Status:** 17 phases of 18 complete. The project forecasts the next round
-> (`seriea predict`) and simulates the rest of the season (`seriea simulate`),
-> both tested on past seasons. All the planned models are in place: the last step
-> put their draws right and mixed the best one on football data alone with Elo
-> (phase 11), and four [guided notebooks](#guided-notebooks) tell the whole story
-> with charts. A [web app](#web-app) shows the forecasts in the browser. What is
-> left is the sealed final check, with the finishing touches. See the
-> [architecture](#architecture), the [roadmap](#roadmap) and the
-> [results](#results-so-far).
+> **Status:** built, and waiting for its last exam. The project forecasts the next
+> round (`seriea predict`), simulates the rest of the season (`seriea simulate`),
+> both tested on past seasons, and shows them in a [web app](#web-app). Four
+> [guided notebooks](#guided-notebooks) tell the whole story with charts. What is
+> left is a date: at the end of May 2027 the final models, frozen on 1 January, are
+> judged once on 220 matches nobody has looked at
+> ([the plan](docs/final-check.md)). See the [architecture](#architecture), the
+> [roadmap](#roadmap) and the [results](#results-so-far).
 
 ## Quick start
 
@@ -53,6 +52,7 @@ seriea select-context    # which context features (rest, standings, travel, weat
 seriea features          # build the table of 52 pre-match features, for machine learning
 seriea features --check  # and verify that none of them looks ahead
 seriea tune-market       # does the model add anything to the bookmakers' odds?
+seriea final-check       # judge the final models on the sealed matches (from the end of May 2027)
 ```
 
 Two free keys, kept in environment variables, unlock the season in progress:
@@ -114,9 +114,8 @@ downloads the data, `seriea predict` records the forecasts. More in
 
 ## Architecture
 
-The diagram shows the project as it will be when the roadmap is complete:
-solid green boxes are built, dashed grey ones are planned, blue ones are
-outside the project.
+Solid green boxes are at work, the dashed grey one waits for the end of the
+season, blue ones are outside the project.
 
 ```mermaid
 flowchart TB
@@ -167,7 +166,8 @@ flowchart TB
         WF["Walk-forward backtest<br/>outcomes hidden"]
         SC["Proper scoring rules<br/>RPS · log loss · Brier<br/>calibration"]
         TUNE["Grid search<br/>tuning 2005–15<br/>testing 2015→<br/>sealed from 2027"]
-        WF ~~~ SC ~~~ TUNE
+        FC["Sealed final check<br/>frozen models<br/>opens in May 2027"]
+        WF ~~~ SC ~~~ TUNE ~~~ FC
     end
 
     subgraph SIM["⑥ Season simulation · seriea.simulation"]
@@ -187,8 +187,8 @@ flowchart TB
 
     subgraph KEY["Legend"]
         direction LR
-        K1["built"]
-        K2["planned"]
+        K1["at work"]
+        K2["waiting"]
         K3["external"]
         K1 ~~~ K2 ~~~ K3
     end
@@ -201,11 +201,11 @@ flowchart TB
     UI ~~~ KEY
 
     classDef done fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef planned fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
+    classDef waiting fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:5 4,color:#475569
     classDef source fill:#e0f2fe,stroke:#0369a1,color:#082f49
     class FD,IA,WD,FX,K3 source
-    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,ENS,WF,SC,TUNE,MC,TAB,CLI,NB,FT,K1 done
-    class WEB,K2 planned
+    class HTTP,PARSE,VAL,TABLE,ELO,DECAY,CTX,BASE,BOOK,OL,POI,DC,XG,TS,PO,ENS,WF,SC,TUNE,MC,TAB,CLI,NB,WEB,FT,K1 done
+    class FC,K2 waiting
     style SRC fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style DATA fill:#ffffff,stroke:#cbd5e1,color:#0f172a
     style FEAT fill:#ffffff,stroke:#cbd5e1,color:#0f172a
@@ -321,7 +321,7 @@ interfaces nothing about how a model is fitted.
 - **Static checks.** `mypy --strict` for types; `ruff` for style, likely
   bugs and security rules (the checks of *bandit*).
 - **Secure by default.** Network allowlist, no `pickle` for stored data,
-  dependencies pinned with hashes (`pip-tools`) and audited for known
+  dependencies pinned with hashes (`uv`) and audited for known
   vulnerabilities (`pip-audit`).
 
 ### Statistical principles
@@ -442,8 +442,8 @@ gitGraph
 In the history, ✕ marks a *red* commit (a test that fails on purpose,
 specifying what comes next) and ■ a tuning decision. Every green commit
 passes the full suite of checks: `pytest`, `ruff check`, `ruff format` and
-`mypy --strict`. Automatic checks on every push (continuous integration)
-arrive in phase 18.
+`mypy --strict`. Since phase 18 GitHub repeats them on every pull request, on
+Linux and Windows (*continuous integration*).
 
 ## Roadmap
 
@@ -499,7 +499,7 @@ stayed the same, because branches, pull requests and documents use them.
 |---|---|---|
 | 16. Notebooks | Guided analyses: [the data](notebooks/01_data.ipynb), [the models](notebooks/02_models.ipynb), [the evaluation](notebooks/03_evaluation.ipynb), [the simulation](notebooks/04_simulation.ipynb), on a module of tested charts | ✅ Done |
 | 17. Web app | Four Streamlit pages with the forecasts, the season odds and the ratings, for this computer only ([docs/web.md](docs/web.md)) | ✅ Done |
-| 18. Finishing touches | Automatic checks on every change (continuous integration), the sealed final check below, final documentation review | ⏭️ Next |
+| 18. Finishing touches | Automatic checks on every change, on Linux and Windows ([docs/development.md](docs/development.md#automatic-checks)); a review of the documents, whose links and commands are now tested; the sealed final check, with its plan written before the first match and its models frozen ([docs/final-check.md](docs/final-check.md)) | ✅ Built; the check opens at the end of May 2027 |
 
 ### Phase 7: information expansion
 
@@ -546,7 +546,9 @@ results led to four adjustments:
   first, then judged on them, once. No choice can have been influenced by
   matches that had not been played yet. A promise is not enough, so the code
   enforces it: since phase 6, every evaluation and tuning command leaves
-  those matches out by itself.
+  those matches out by itself. *The questions it will ask were written on 1
+  January 2027, the day before the first of those matches
+  ([docs/final-check.md](docs/final-check.md)).*
 - **A realistic target.** The bookmakers are 0.006 of RPS ahead, in every
   season. Beating them is not a credible goal; closing a good part of the gap
   with well-calibrated probabilities, which is what the season simulation
@@ -621,7 +623,8 @@ src/seriea/
 │   ├── metrics.py        log loss, RPS, Brier score, calibration tables
 │   ├── backtest.py       walk-forward backtest and the Model interface
 │   ├── report.py         models side by side, on the same matches
-│   ├── holdout.py        the sealed final check: matches from January 2027
+│   ├── holdout.py        the seal: matches from January 2027 are left out
+│   ├── final_check.py    the one time they are looked at, when the season is over
 │   ├── selection.py      which context features the model keeps, by a fixed rule
 │   └── tuning.py         grid searches for every model's settings, on past seasons
 └── models/
@@ -645,15 +648,23 @@ docs/
 ├── ratings.md        how the Elo ratings work and how their settings were chosen
 ├── goals.md          the goals models (Poisson, Dixon–Coles), settings and results
 ├── sources.md        every candidate data source: coverage, terms, cost, verdict
+├── fixtures.md       the fixture list, and the forecasts of the next round
+├── simulation.md     simulating the season, and how it did on past ones
+├── web.md            the web app
 ├── xg.md             the expected goals model: method, settings and results
 ├── review.md         the model review: scores recomputed, two-speed and past-odds models
 ├── players.md        who is missing: the first information that adds to the odds
 ├── context.md        the context features, the selection rule and its verdicts
+├── cups.md           the European and cup matches, and the fatigue they bring
+├── market.md         what the odds know, and whether our model adds to them
+├── squads.md         the summer transfers
 ├── features.md       the feature table: what is in it, when it is known, how it is checked
 ├── learning.md       machine learning on the feature table: plan, results, why it is not used
 ├── ensembles.md      calibration and ensembles: plan, three tests, the two models in use
 ├── evaluation.md     how models are tested, and the results
+├── final-check.md    the sealed final check: its plan, written in advance
 └── development.md    setup, checks, workflow, dependency updates, PyCharm
+.github/              the automatic checks
 LICENSE               proprietary portfolio license: free to try, not to reuse
 ```
 
@@ -728,7 +739,7 @@ forecast matches that have no odds yet. The review also made the benchmark
 itself stronger, from 0.1885 to 0.1881, with a better way of removing the
 margin.
 
-The latest step looked for information the odds may miss. One was found: the
+After the review came a search for information the odds may miss. One was found: the
 share of its **regulars missing** from a side's last match. It adds a little
 even to the bookmakers' early odds (0.00012 ± 0.00007, on six leagues never
 used before), and corrects both of our best models.
@@ -757,8 +768,7 @@ because the two are wrong in different ways. Both corrections were confirmed on
 forecast is now 0.0013 ± 0.0005 behind the bookmakers, who are still ahead
 ([docs/ensembles.md](docs/ensembles.md)).
 
-The details
-are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
+The details are in [docs/review.md](docs/review.md), [docs/evaluation.md](docs/evaluation.md), [docs/goals.md](docs/goals.md),
 [docs/xg.md](docs/xg.md), [docs/context.md](docs/context.md),
 [docs/cups.md](docs/cups.md), [docs/market.md](docs/market.md) and [docs/squads.md](docs/squads.md).
 

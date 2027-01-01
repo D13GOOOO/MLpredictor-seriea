@@ -28,6 +28,23 @@ mypy                   # static type checks (strict)
 
 All of them should pass before a change is committed.
 
+## Automatic checks
+
+On every pull request, on every change of `master` and every Monday, GitHub
+repeats them on clean computers (`.github/workflows/checks.yml`):
+
+- the offline tests, on Linux and Windows, with Python 3.12 and 3.13;
+- `ruff`, `mypy` and `pip-audit`, which looks for known vulnerabilities in the
+  libraries.
+
+They install the project as the quick start says, so that is tested too. They
+use no key and no downloaded data, and can only read the repository. The actions
+they are made of are fixed to the fingerprint of a commit; once a month
+Dependabot proposes their new versions.
+
+The tests that need the internet or the real data (`-m network`, `-m notebooks`)
+stay out: run them by hand.
+
 ## Workflow
 
 From phase 4 onwards the project follows a fixed routine.
@@ -138,21 +155,31 @@ After adding or changing a dependency in `pyproject.toml`, regenerate both and
 reinstall:
 
 ```bash
-pip-compile --generate-hashes --strip-extras -o requirements.txt pyproject.toml
-pip-compile --generate-hashes --strip-extras --allow-unsafe --extra dev --extra notebooks --extra web -o requirements-dev.txt pyproject.toml
-pip-sync requirements-dev.txt && pip install --no-deps -e .
+uv pip compile --universal --python-version 3.12 --generate-hashes -o requirements.txt pyproject.toml
+uv pip compile --universal --python-version 3.12 --generate-hashes --extra dev --extra notebooks --extra web -o requirements-dev.txt pyproject.toml
+pip install --require-hashes -r requirements-dev.txt && pip install --no-deps -e .
 pip-audit -r requirements-dev.txt --require-hashes --disable-pip   # known vulnerabilities
 ```
+
+`--universal` makes one lockfile for every system: a package needed only on
+Windows, or only elsewhere, is listed with its condition. Until January 2027 the
+lockfiles were made with `pip-compile`, which only looks at the computer it runs
+on: made on Windows, they could not be installed on Linux or macOS.
+
+**Until the final check, a new version must not move the forecasts.** The models
+are frozen ([final-check.md](final-check.md)): if `tests/test_final_check.py`
+fails after an upgrade of numpy, pandas or scipy, leave that library where it is.
 
 **Known and accepted, on 26 December 2026:** `pip-audit` reports
 CVE-2026-137940 in `pillow` 13.0.0, which matplotlib needs. A crafted TIFF
 image can crash a program that divides its pixels with `ImageMath`. The
 project opens no images but the charts it has just drawn, so it is not exposed. No
 fixed version exists yet: upgrade as soon as there is one
-(`pip-compile --upgrade-package pillow`, with the other options above).
+(`--upgrade-package pillow`, with the other options above), and take the
+exception out of `.github/workflows/checks.yml`.
 
 To upgrade everything to the latest allowed versions, add `--upgrade` to the
-two `pip-compile` commands.
+two `uv pip compile` commands.
 
 ## Working in PyCharm
 
