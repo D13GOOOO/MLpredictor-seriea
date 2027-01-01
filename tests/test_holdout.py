@@ -15,6 +15,16 @@ from seriea.evaluation.holdout import HOLDOUT_START, seal
 from tests.helpers import synthetic_league
 
 
+@pytest.fixture(autouse=True)
+def no_saved_lineups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests must not depend on the line-ups saved on this computer."""
+
+    def missing() -> pd.DataFrame:
+        raise FileNotFoundError("no line-ups")
+
+    monkeypatch.setattr(cli, "load_lineups", missing)
+
+
 def test_seal_keeps_only_the_matches_before_the_start() -> None:
     """Matches on the start date or later are left out; earlier ones are all kept."""
     matches = synthetic_league(seasons=2)
