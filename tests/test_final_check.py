@@ -41,7 +41,7 @@ from seriea.seasons import Season
 from tests.helpers import synthetic_league
 
 SEASON = "2012-13"
-START = pd.Timestamp("2013-01-01")
+START = pd.Timestamp("2012-10-01")
 NO_LINEUPS = pd.DataFrame(columns=["season", "home_team", "away_team", "team", "player", "minutes"])
 
 
@@ -210,17 +210,21 @@ def test_the_check_is_about_the_matches_sealed_in_december_2026() -> None:
 
 def test_the_settings_are_frozen() -> None:
     """Written in docs/final-check.md on 1 January 2027: until the check they stay these."""
-    assert PAST_ODDS_CALIBRATION == Calibration(
-        home=0.0191, tilt=0.0308, draw=0.0082, distance=-0.0854, own_draw=-0.3757
+    assert (
+        Calibration(home=0.0191, tilt=0.0308, draw=0.0082, distance=-0.0854, own_draw=-0.3757)
+        == PAST_ODDS_CALIBRATION
     )
-    assert TWO_SPEED_WITH_ELO == Calibration(
-        home=-0.0009,
-        tilt=0.0833,
-        draw=-0.0185,
-        distance=-0.0637,
-        own_draw=-0.3083,
-        partner_tilt=0.2508,
-        partner_draw=0.3345,
+    assert (
+        Calibration(
+            home=-0.0009,
+            tilt=0.0833,
+            draw=-0.0185,
+            distance=-0.0637,
+            own_draw=-0.3083,
+            partner_tilt=0.2508,
+            partner_draw=0.3345,
+        )
+        == TWO_SPEED_WITH_ELO
     )
     for name, last, today in (
         ("past-odds + calibration", -0.80, -1.42),

@@ -97,6 +97,10 @@ matches, seven springs like this one. About one time in five the model would
 look better than the market by luck alone (it did in 2022-23, and in none of the
 other ten): if it happens this time, it proves nothing.
 
+The same questions, asked of each of those eleven seasons, would have passed the
+first model every time. The second would have failed two of them in 2022-23: too
+small a gain over the frequencies, and too sure of itself.
+
 Honest models can fail too: each question goes wrong by chance about once in
 twenty to forty times.
 
