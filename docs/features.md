@@ -1,8 +1,8 @@
 # The feature table (phase 9)
 
-Each model so far looks at one kind of information: past scores, past odds,
-who is missing. The machine learning model of phase 10 will be given all of
-it at once and will work out what matters. This phase prepares what it reads:
+Each model before this phase looked at one kind of information: past scores, past odds,
+who is missing. The machine learning models of phase 10 were given all of
+it at once, to work out what matters. This phase prepared what they read:
 **one row per match, 52 numbers known before kick-off**.
 
 ```bash

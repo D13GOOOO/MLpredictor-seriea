@@ -130,7 +130,7 @@ goals or more?"*, for which the bookmakers publish over/under odds:
   "over" vary too much from match to match (standard deviation 0.096,
   against 0.076 for the bookmakers): the team-by-team scoring estimates
   carry more noise than signal. Time-decay weights and the Dixon–Coles
-  correction (phase 6), then xG (phase 8), are the natural next steps.
+  correction (phase 6), then xG (phase 8), were the natural next steps.
 
 ## The Dixon–Coles model
 

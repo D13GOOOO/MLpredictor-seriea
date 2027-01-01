@@ -99,7 +99,7 @@ it. One row per match, sorted by date. Missing values are `<NA>` / `NaN`.
 
 All odds are decimal (a 2.50 price returns 2.50 per unit staked). Closing odds,
 especially Pinnacle's, are the sharpest public estimate of a match's
-probabilities, which is why they will be the benchmark for our models.
+probabilities, which is why they are the benchmark for our models.
 
 The two xG sources are kept in separate columns on purpose: each provider
 computes xG with its own model, so the numbers are similar but not

@@ -274,7 +274,10 @@ played from 1 January 2027 onwards, and says so when there are any
 (`src/seriea/evaluation/holdout.py`). As more models are compared on the
 same test seasons, the best of them is slightly flattered by luck; matches
 that no choice was based on give the final model a clean judge. They will be
-opened once, at the end of the project.
+opened once, at the end of the 2026-27 season, by `seriea final-check`
+(`src/seriea/evaluation/final_check.py`), which until then refuses to run. The
+models judged, the questions and what will be done with the answers were written
+down before the first of those matches: [final-check.md](final-check.md).
 
 ## Tuning without cheating
 

@@ -48,7 +48,7 @@ forecasts belongs to `seriea predict`, which writes them down before the
 matches.
 
 **It keeps no score of this season.** The matches from January 2027 are sealed
-until the final check ([evaluation.md](evaluation.md)). A page with the right
+until the final check ([final-check.md](final-check.md)). A page with the right
 and wrong forecasts would be an invitation to look, and then to change the
 model.
 
